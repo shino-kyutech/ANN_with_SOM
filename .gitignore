@@ -1,0 +1,27 @@
+*
+!*.*
+*.o
+*.h5
+*.ftr
+*.txt
+*.out
+<<<<<<< HEAD
+=======
+*.csv
+*.ppm
+*.png
+*.som
+>>>>>>> 0f8f42c (Update .gitignore to ignore large files)
+!batch
+!batch/*.txt
+!df_parameters_w21_p192_1bit.txt
+!df_parameters_w21_p192_2bit.txt
+!Dockerfile
+result/*
+!result/.gitkeep
+result1/
+!pivot
+!src
+!script
+!LICENSE
+temp
