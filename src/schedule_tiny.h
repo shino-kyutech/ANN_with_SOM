@@ -1,5 +1,3 @@
-#pragma once
-#include "som_v3.h"
 // ごく粗い学習用
 SOMStage schedule[] = {
     {.epochs = 10, .num_inputs = 9 , .eta0 = 0.6, .sigma0 = 3.0},   // 9×9：初期種作り

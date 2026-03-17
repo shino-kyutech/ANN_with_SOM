@@ -10,7 +10,7 @@
 #include "rng.h"
 #include "ftr.h"
 #include "e_time.h"
-#include "som_v3.h"
+#include "som_v5.h"
 #include "sketch.h"
 
 int main(void) {
@@ -29,6 +29,7 @@ int main(void) {
     fprintf(stderr, "done in %.4lf sec.\n", e_time(&tp1, &tp2));
     Stats st = compute_neighbor_stats(som->weight, grid_y, grid_x);
     printf("Stats of %s:\n", INPUT_SOM_FILE); print_neighbor_stats(&st);
+    print_unit_length_stats(som);
     #endif
 
     #ifdef INPUT_SOM_INFO_FILE

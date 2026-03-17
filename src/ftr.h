@@ -187,8 +187,7 @@ struct_ftr_id *get_next_ftr_id_from_multi_ftr(struct_multi_ftr *mf, int data_num
 
 void pre_rotation_ftr(ftr_type ftr, int *rotation);
 
-#ifdef MNIST
-// MNIST 用の合成データ関連の関数
+// 合成データ関連の関数
 typedef struct {
 	int num;
 	int *idx;	
@@ -219,5 +218,3 @@ struct_ftr_id *make_mixed_data(struct_dataset *ds, ref_list ref[], int w1, int w
 work_for_mixing_data *new_work_for_mixing_data(struct_dataset *ds, ref_list ref[], int w_min, int w_max);
 void free_work_for_mixing_data(work_for_mixing_data *work);
 struct_ftr_id *get_next_mixed_data(work_for_mixing_data *work);
-
-#endif //MNIST

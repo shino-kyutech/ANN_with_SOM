@@ -7,7 +7,7 @@
 #include <time.h>
 #include "ftr.h"
 #include "e_time.h"
-#include "som_v3.h"
+#include "som_v5.h"
 #include "rng.h"
 #include "sketch.h"
 
@@ -45,12 +45,18 @@ int main(int argc, char *argv[]) {
 	fwrite(&header, 1, sizeof(ftr_header_type), fp);  // ヘッダ情報を書き出す
 
     struct_ftr_id ftr_id;
+    #ifdef MINIST
     ftr_id.data_id.label = 0;
+    #endif
     int data_num = 10000000;
     for (int y = 0; y < H; y++) {
         for(int x = 0; x < W; x++) {
             memcpy(ftr_id.ftr, WEIGHT_OF(som, y, x), sizeof(vec_t));
+            #ifdef MNIST
             ftr_id.data_id.data_num = data_num;
+            #else
+            ftr_id.data_id = data_num;
+            #endif
             if(fwrite(&ftr_id, sizeof(struct_ftr_id), 1, fp) != 1) {
                 fprintf(stderr, "fwrite error (ftr_id):data num = %d\n", data_num);
                 return -1;

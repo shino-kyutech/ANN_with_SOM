@@ -302,6 +302,9 @@ int main(int argc, char *argv[]) {
 
     free_som(som);
     free_label_reference(label_ref);
+    #ifdef PIVOT_FILE
+    free_pivot(pivot);
+    #endif
 
     return 0;
 }

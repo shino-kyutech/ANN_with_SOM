@@ -4,8 +4,8 @@
 
 //#define DEEP1B
 //#define DECAF
-//#define PUBMED23
-#define MNIST
+#define PUBMED23
+//#define MNIST
 //#define TRAINING_PHASE
 #define ENABLE_STATS
 #define MEASURE_TE 

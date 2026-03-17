@@ -248,14 +248,17 @@ elif [ $dataset == PUBMED23 ] ; then
 
 	if [ $HOSTNAME == Gamma ] ; then
 		main="/mnt/h/PUBMED23"
-		pr_dir="/mnt/e/sketch_AIR_SIFT/src"
+		pr_dir="/mnt/u/ANN_with_SOM/src"
 	elif [ $HOSTNAME == ALPHA ] ; then
 		main="/mnt/h/PUBMED23"
-		pr_dir="/mnt/u/sketch_AIR_SIFT/src"
+		pr_dir="/mnt/u/ANN_with_SOM/src"
+	elif [ $HOSTNAME == Delta ] ; then
+		main="/mnt/ssd/PUBMED23"
+		pr_dir="/mnt/u/ANN_with_SOM/src"
 	else
 		main="/mnt/g/PUBMED23"
 #		pr_dir="/mnt/u/sketch_AIR_SIFT/src"
-		pr_dir="/mnt/u/TeamDoubleFiltering-SOM/src"
+		pr_dir="/mnt/u/ANN_with_SOM/src"
 	fi
 
 	ds_dir=$main"/dataset"

@@ -45,7 +45,7 @@
 	+((0xcccccccc&((0x55555555&(n))+((0xaaaaaaaa&(n))>>1)))>>2)))+((0xf0f0f0f0&((0x33333333&((0x55555555&(n))+((0xaaaaaaaa&(n))>>1)))\
 	+((0xcccccccc&((0x55555555&(n))+((0xaaaaaaaa&(n))>>1)))>>2)))>>4)))>>8)))>>16)
 
-#define DEBUG_SKETCH
+//#define DEBUG_SKETCH
 
 #ifndef MNIST
 // MNIST 以外はこれまで通り．
@@ -87,6 +87,7 @@ sketch_type data_to_sketch(ftr_type o, pivot_type *pivot)
 	}
 	return sk;
 }
+#endif
 
 sketch_type data_to_sketch_double(double o[], pivot_type *pivot)
 {
@@ -121,7 +122,6 @@ sketch_type data_to_sketch_float(float o[], pivot_type *pivot)
 	}
 	return sk;
 }
-#endif
 
 void data_to_sketch_1bit(ftr_type o, pivot_type *pivot, int dim, sketch_type *sp)
 {
@@ -5852,7 +5852,7 @@ dist_type dist_pivot_L2_2(ftr_type a, ftr_type piv_center, int dim, dist_type di
 	#ifdef DEBUG_SQRT_FTR
 	static int first = 1;
 	if(first) {
-		fprintf(stderr, "(2) dist_pivot_L2_2 (WITHOUT USE_PD_SKETCH)\n");
+		fprintf(stderr, "(2) dist_pivot_L2_2 (WITHOUT USE_PD_SKETCH): ");
 		first = 0;
 	}
 	#endif
@@ -6169,6 +6169,7 @@ int find_pivot_answer(answer_type ans[], int i, int j)
 
     int k;
 
+	if(i >= j) return -1;
     for(int t = 0; t < 5; t++) {
         k = random() % (j - i + 1) + i;
 

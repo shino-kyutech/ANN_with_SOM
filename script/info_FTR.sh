@@ -1,20 +1,24 @@
 #!/bin/bash
-if [ $# -ne 2 ] ; then
-echo "Usage>"
-echo "1. dataset    = DISA or DEEP1B or LAION2B"
-echo "2. ftr_file   = ftr file"
-exit 1
+param_desc="parameters:
+dataset    = DECAF or DEEP1B
+ftr_file   = ftr file"
+
+../src/parameter_check.sh "$param_desc" "$@"
+if [ $? -ne 0 ]; then
+    exit 1
 fi
+
+# 引数の数が正しい場合、ここから処理を実行if [ $# -ne 8 ] ; then
 
 pr=info_FTR
 
 dataset=$1; shift
 source ../src/set_directory.sh SSD $dataset
 
-if [ $dataset != DECAF ] && [ $dataset != DEEP1B ] && [ $dataset != LAION2B ]  && [ $dataset != MNIST ]  && [ $dataset != PUBMED23 ] ; then
-echo "Invalid dataset: $dataset"
-exit 1
-fi
+#if [ $dataset != DECAF ] && [ $dataset != DEEP1B ] && [ $dataset != LAION2B ]  && [ $dataset != MNIST ]  && [ $dataset != PUBMED23 ] ; then
+#echo "Invalid dataset: $dataset"
+#exit 1
+#fi
 
 ftr=$1; shift
 
@@ -39,12 +43,12 @@ for l in $lb_list ; do
   lb="$lb $pr_dir/$l.c"
 done
 
-gcc $cflags $pr_dir/$pr.c $lb $link_option -lm -o $pr
+gcc $cflags $pr_dir/$pr.c $lb $link_option -lm -o $pr.out
 
 #gcc $cflags ../src/info_FTR.c ../src/ftr.c ../src/e_time.c -o info_FTR
 if [ $? == 1 ] ; then
 exit 1
 fi
 
-./info_FTR $ftr
+./$pr.out $ftr
 

@@ -1,5 +1,3 @@
-#pragma once
-#include "som_v3.h"
 // Stage 8 （1025x1025）の追加学習用（ほかの Stage で使用するときは，適宜修正すること）
 SOMStage schedule[] = {
     {.epochs = 100, .num_inputs = 9 * 9, .eta0 = 0.6, .sigma0 = 3.0},   // 9×9：初期種作り

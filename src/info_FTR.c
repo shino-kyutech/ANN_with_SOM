@@ -14,10 +14,12 @@ int main(int argc, char *argv[])
     file_handle fh = open_ftr_file(input_ftr_filename, &header);
     print_header(stderr, input_ftr_filename, &header);
     struct_ftr_id ftr_id;
+    #ifndef MNIST
     get_ftr_id(fh, &header, 0, &ftr_id);
     auxi_type data_id_0 = ftr_id.data_id;
     get_ftr_id(fh, &header, header.num_data - 1, &ftr_id);
     auxi_type data_id_1 = ftr_id.data_id;
+    #endif
     #ifdef DECAF
         printf("data_id[%d] = %lu, data_id[%d] = %lu\n", 0, data_id_0, header.num_data - 1, data_id_1);
     #elif defined(MNIST)
@@ -36,7 +38,7 @@ int main(int argc, char *argv[])
             printf("data_id[%d] = %d, label[%d] = %d\n", i, data_num, i, label);
         }
     #else
-        printf("data_id[%d] = %lu, data_id[%d] = %lu\n", 0, data_id_0, header.num_data - 1, data_id_1);
+        printf("data_id[%d] = %u, data_id[%d] = %u\n", 0, data_id_0, header.num_data - 1, data_id_1);
     #endif
     CLOSE(fh);
 

@@ -1,5 +1,6 @@
 #!/bin/bash
 param_desc="parameters:
+dataset    = MNIST, PUBMED23, ... 
 som_file   = input som file, NONE.som -> no input som
 info_file  = input info file, NONE.info -> no input info"
 
@@ -9,11 +10,12 @@ if [ $? -ne 0 ]; then
 fi
 
 # 引数の数が正しい場合、ここから処理を実行
+dataset=$1; shift
 som=$1; shift
 info=$1; shift
 
 pr=som_print_info
-dataset=MNIST
+
 source ../src/set_directory.sh SSD $dataset
 
 link_option="-Wl,--gc-sections"
@@ -45,7 +47,7 @@ fi
 
 echo $cflags 
 
-lb_list="bit_op ftr e_time sketch quick som_v4 rng"
+lb_list="bit_op ftr e_time sketch quick som_v5 rng"
 
 #lb_list="som_v3"
 

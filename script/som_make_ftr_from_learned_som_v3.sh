@@ -1,24 +1,23 @@
 #!/bin/bash
-if [ $# -ne 2 ] ; then
-echo "Usage> som_make_ftr_from_learned_som.sh <input_som> <output_ftr>"
-echo "1.  input_som  = filename of learned SOM" 
-echo "2.  output_ftr = filename of ftr" 
+param_desc="parameters:
+dataset    = MNIST, DEEP1B, PUBMED23
+input_som  = filename of learned SOM 
+output_ftr = filename of ftr"
 
-exit 1
+../src/parameter_check.sh "$param_desc" "$@"
+if [ $? -ne 0 ]; then
+    exit 1
 fi
 
-input=$1; shift
-output=$1; shift
+# 引数の数が正しい場合、ここから処理を実行
 
 pr=som_make_ftr_from_learned_som_v3
 
-dr=/mnt/u/MNIST
+dataset=$1; shift
+input=$1; shift
+output=$1; shift
 
-dataset=MNIST
-
-pr_dir=/mnt/u/TeamDoubleFiltering-SOM/src
-ds_dir=/mnt/u/MNIST/dataset
-pv_dir=/mnt/u/MNIST/pivot
+source ../src/set_directory.sh SSD $dataset
 
 ulimit -Sn 4000
 
@@ -49,16 +48,16 @@ cflags="$cflags -DPARTITION_TYPE_QBP"
 
 echo $cflags 
 
-lb_list="bit_op ftr e_time sketch quick som_v3 rng"
+lb_list="bit_op ftr e_time sketch quick som_v5 rng"
 lb=""
 for l in $lb_list ; do
   lb="$lb $pr_dir/$l.c"
 done
 
-gcc $cflags $pr_dir/$pr.c $lb -o $pr -lm
+gcc $cflags $pr_dir/$pr.c $lb -o $pr.out -lm
 
 if [ $? == 1 ] ; then
 exit 1
 fi
 
-./$pr $input $output
+./$pr.out $input $output
