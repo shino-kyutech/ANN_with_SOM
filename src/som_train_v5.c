@@ -48,7 +48,7 @@ int main(int argc, char *argv[]) {
 	char **ftr_filename = argv + 1;
 	struct_dataset *ds_train;
 	ds_train = read_dataset_n(num_ftr_files, ftr_filename);
-    fprintf(stderr, "read dataset for train OK: %s, ... , %s, total number of train dataset(s) = %d\n", ftr_filename[0], ftr_filename[num_ftr_files - 2], ds_train->num_data);
+    fprintf(stderr, "read dataset for train OK: %s, ... , %s, total number of train dataset(s) = %d\n", ftr_filename[0], ftr_filename[num_ftr_files - 1], ds_train->num_data);
     #ifdef MNIST
     // ラベル別に参照できるように ref_list を作る．
     ref_list *ds_label_ref = make_label_reference(ds_train);
@@ -126,14 +126,14 @@ int main(int argc, char *argv[]) {
     // 新規学習のときは，Stage 0, Stage 1, ... , で num_stages 個のステージを実行する．
     int start_stage = 0, final_stage = num_stages - 1;
     #ifdef INPUT_SOM_FILE
-    // 追加学習のときは，実行するステージは一つだけで，そのステージ番号は NUM_STAGES で指定されている．
-    start_stage = final_stage = num_stages;
+    // 追加学習のときは，実行するステージは一つだけで，NUM_STAGES個のステージの最終ステージ．
+    start_stage = final_stage = num_stages - 1;
     #endif
 
     rng_t rng_state;
     rng_seed(&rng_state, (SEED + 1) * (SEED + 3)); // 乱数器（合成データとは，独立）
     #ifdef PIVOT_FILE
-    int switch_ANN_at = 3; // ここのステージで ANN-BMU 選択に切り替える
+    int switch_ANN_at = 4; // ここのステージで ANN-BMU 選択に切り替える
     #endif
 //    learning_stats log_stats = {0};
 

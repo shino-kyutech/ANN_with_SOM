@@ -329,7 +329,6 @@ struct_ftr_id *get_next_ftr_id_from_multi_ftr(struct_multi_ftr *mf, int data_num
 		ftr_id = mf->ftr_id;
 //		fprintf(stderr, "data_id = %ld\n", ftr_id->data_id);  getchar();
 	} else {
-//		fprintf(stderr, "get_next: start = %d, next = %d, read_in = %d\n", start, mf->next, mf->read_in);
 		// ブロック内に読み込んだデータがなくなったら，つぎのブロックをバッファーに読み込む
 		if(mf->next >= mf->read_in) {
 			get_ftr_block(mf, data_num_list, start, list_length);
@@ -339,6 +338,79 @@ struct_ftr_id *get_next_ftr_id_from_multi_ftr(struct_multi_ftr *mf, int data_num
 		mf->next++;
 	}
 	return ftr_id;
+}
+
+// バッファ内のブロックを安全に読み込む（マルチスレッド対応）
+int get_ftr_block_safe(struct_multi_ftr *mf, int data_num_list[], int start, int list_length)
+{
+    int b = 0;
+    int block_size = mf->block_size;
+    int lg = (start + block_size < list_length) ? block_size : (list_length - start);
+
+    // グローバルインデックスをブロック内で追跡
+    int global_idx = start;
+
+    while (b < lg) {
+        int f = select_file(mf, data_num_list[global_idx]);
+        int r = run(mf, data_num_list + global_idx, lg - b, f);
+
+        int data_num_in_f = data_num_list[global_idx] - mf->offset[f];
+        SEEK(mf->fh[f], (long)data_num_in_f * sizeof(struct_ftr_id) + sizeof(ftr_header_type), SEEK_SET);
+
+        if(!READ(mf->fh[f], mf->ftr_id + b, sizeof(struct_ftr_id) * r)) {
+            fprintf(stderr, "cannot read ftr data (data_num=%d, file_num=%d, data_num_in_f=%d)\n",
+                    data_num_list[global_idx], f, data_num_in_f);
+            exit(1);
+        }
+        FILE_ADVISE(mf->fh[f], (long)data_num_in_f * sizeof(struct_ftr_id) + sizeof(ftr_header_type),
+                    (long)sizeof(struct_ftr_id) * r, POSIX_FADV_DONTNEED);
+
+        // 読み込んだデータ番号をバッファに設定
+        for(int j = 0; j < r; j++) {
+            mf->data_num[b + j] = data_num_list[global_idx + j];
+        }
+
+        b += r;
+        global_idx += r;   // 次の読み込みのグローバルインデックス
+    }
+
+    mf->read_in = b;
+    mf->next = 0;
+
+    return b;
+}
+
+// get_next_ftr_id を安全に
+struct_ftr_id *get_next_ftr_id_from_multi_ftr_safe(struct_multi_ftr *mf, int data_num_list[], int start, int list_length)
+{
+    struct_ftr_id *ftr_id;
+
+    if (mf->block_size <= 1) {
+        // 1件ずつ読み込み
+        int f = select_file(mf, data_num_list[start]);
+        int data_num_in_f = data_num_list[start] - mf->offset[f];
+        SEEK(mf->fh[f], (long)data_num_in_f * sizeof(struct_ftr_id) + sizeof(ftr_header_type), SEEK_SET);
+        if(!READ(mf->fh[f], mf->ftr_id, sizeof(struct_ftr_id))) {
+            fprintf(stderr, "cannot read ftr data (data_num=%d, file_num=%d, data_num_in_f=%d)\n",
+                    data_num_list[start], f, data_num_in_f);
+            exit(1);
+        }
+        FILE_ADVISE(mf->fh[f], (long)data_num_in_f * sizeof(struct_ftr_id) + sizeof(ftr_header_type),
+                    (long)sizeof(struct_ftr_id), POSIX_FADV_DONTNEED);
+        ftr_id = mf->ftr_id;
+    } else {
+        // ブロック内にデータがなければ次ブロックを読み込む
+        if (mf->next >= mf->read_in) {
+            // get_ftr_block_safe にグローバルインデックス start を渡す
+            get_ftr_block_safe(mf, data_num_list, start, list_length);
+        }
+
+        // バッファの次のデータを返す
+        ftr_id = &mf->ftr_id[mf->next];
+        mf->next++;
+    }
+
+    return ftr_id;
 }
 
 void pre_rotation_ftr(ftr_type ftr, int *rotation)
@@ -470,71 +542,77 @@ struct_ftr_id *get_next_mixed_data(work_for_mixing_data *work) {
 	    struct timespec tp1, tp2;
 	    clock_gettime(CLOCK_METHOD, &tp1);
 		for(int j = 0; j < work->buff_size; j++) {
-			#ifdef MNIST
-				int label, x, y;
-				ftr_element_type *ftr_x, *ftr_y;
-				if(work->mode == 0) {
-					// 同じラベルの中から異なる2個を乱択
-					label = rng_next(&work->state) % 10;
-					x = rng_next(&work->state) % work->ref[label].num;					// 0 ～ (work->ref[label].num - 1) の乱数
-					int m = rng_next(&work->state) % (work->ref[label].num - 1) + 1;	// 1 ～ (work->ref[label].num - 1) の乱数
-					y = (x + m) % work->ref[label].num;									// 0 ～ (work->ref[label].num - 1) の乱数，ただし，x と異なる．
-					ftr_x = work->ds->ftr_id[work->ref[label].idx[x]].ftr;
-					ftr_y = work->ds->ftr_id[work->ref[label].idx[y]].ftr;
-					work->buff[j].data_id.label = label;
-				} else if(work->mode == 1) {
-					// 異なるラベルを乱択
-					label = rng_next(&work->state) % 10;			// 0 ～ 9 の乱数
-					int m = rng_next(&work->state) % 9 + 1;		// 1 ～ 9 の乱数
-					int label2 = (label + m) % 10;	// 0 ～ 9 の乱数，ただし，label と異なる．
-					x = rng_next(&work->state) % work->ref[label].num;
-					y = rng_next(&work->state) % work->ref[label2].num;
-					ftr_x = work->ds->ftr_id[work->ref[label].idx[x]].ftr;
-					ftr_y = work->ds->ftr_id[work->ref[label2].idx[y]].ftr;
-					work->buff[j].data_id.label = label * 10 + label2 + 10;
-				} else {
-					// ラベルは異なっていても構わない
-					x = rng_next(&work->state) % work->ds->num_data;
-					int m = rng_next(&work->state) % (work->ds->num_data - 1) + 1; 
-					y = (x + m) % work->ds->num_data;
+			if(work->w_min == 0) {
+				// 混合しないで乱択データを返す
+				int x = rng_next(&work->state) % work->ds->num_data;					// 0 ～ (work->ds.num_data - 1) の乱数
+				work->buff[j] = work->ds->ftr_id[x];
+			} else {
+				#ifdef MNIST
+					int label, x, y;
+					ftr_element_type *ftr_x, *ftr_y;
+					if(work->mode == 0) {
+						// 同じラベルの中から異なる2個を乱択
+						label = rng_next(&work->state) % 10;
+						x = rng_next(&work->state) % work->ref[label].num;					// 0 ～ (work->ref[label].num - 1) の乱数
+						int m = rng_next(&work->state) % (work->ref[label].num - 1) + 1;	// 1 ～ (work->ref[label].num - 1) の乱数
+						y = (x + m) % work->ref[label].num;									// 0 ～ (work->ref[label].num - 1) の乱数，ただし，x と異なる．
+						ftr_x = work->ds->ftr_id[work->ref[label].idx[x]].ftr;
+						ftr_y = work->ds->ftr_id[work->ref[label].idx[y]].ftr;
+						work->buff[j].data_id.label = label;
+					} else if(work->mode == 1) {
+						// 異なるラベルを乱択
+						label = rng_next(&work->state) % 10;			// 0 ～ 9 の乱数
+						int m = rng_next(&work->state) % 9 + 1;		// 1 ～ 9 の乱数
+						int label2 = (label + m) % 10;	// 0 ～ 9 の乱数，ただし，label と異なる．
+						x = rng_next(&work->state) % work->ref[label].num;
+						y = rng_next(&work->state) % work->ref[label2].num;
+						ftr_x = work->ds->ftr_id[work->ref[label].idx[x]].ftr;
+						ftr_y = work->ds->ftr_id[work->ref[label2].idx[y]].ftr;
+						work->buff[j].data_id.label = label * 10 + label2 + 10;
+					} else {
+						// ラベルは異なっていても構わない
+						x = rng_next(&work->state) % work->ds->num_data;
+						int m = rng_next(&work->state) % (work->ds->num_data - 1) + 1; 
+						y = (x + m) % work->ds->num_data;
+						ftr_x = work->ds->ftr_id[x].ftr;
+						ftr_y = work->ds->ftr_id[y].ftr;
+						label = work->ds->ftr_id[x].data_id.label;
+						int label2 = work->ds->ftr_id[y].data_id.label;
+						if(label == label2) {
+							work->buff[j].data_id.label = label;
+						} else {
+							work->buff[j].data_id.label = label * 10 + label2 + 10;
+						}
+					}
+				#else
+					int x, y;
+					ftr_element_type *ftr_x, *ftr_y;
+					x = rng_next(&work->state) % work->ds->num_data;					// 0 ～ (work->ds.num_data - 1) の乱数
+					y = rng_next(&work->state) % work->ds->num_data;					// 0 ～ (work->ds.num_data - 1) の乱数
 					ftr_x = work->ds->ftr_id[x].ftr;
 					ftr_y = work->ds->ftr_id[y].ftr;
-					label = work->ds->ftr_id[x].data_id.label;
-					int label2 = work->ds->ftr_id[y].data_id.label;
-					if(label == label2) {
-						work->buff[j].data_id.label = label;
-					} else {
-						work->buff[j].data_id.label = label * 10 + label2 + 10;
-					}
-				}
-			#else
-				int x, y;
-				ftr_element_type *ftr_x, *ftr_y;
-				x = rng_next(&work->state) % work->ds->num_data;					// 0 ～ (work->ds.num_data - 1) の乱数
-				y = rng_next(&work->state) % work->ds->num_data;					// 0 ～ (work->ds.num_data - 1) の乱数
-				ftr_x = work->ds->ftr_id[x].ftr;
-				ftr_y = work->ds->ftr_id[y].ftr;
-				#ifdef NORMALIZE_MIXED_DATA
-				long long before = ftr_norm(ftr_x);
+					#ifdef NORMALIZE_MIXED_DATA
+					long long before = ftr_norm(ftr_x);
+					#endif
 				#endif
-			#endif
-			int w1, w2 = 1;	// w2 は固定
-			if(work->w_min == work->w_max) {
-				w1 = work->w_min;
-			} else {
-				w1 = rng_next(&work->state) % (work->w_max - work->w_min + 1) + work->w_min;
+				int w1, w2 = 1;	// w2 は固定
+				if(work->w_min == work->w_max) {
+					w1 = work->w_min;
+				} else {
+					w1 = rng_next(&work->state) % (work->w_max - work->w_min + 1) + work->w_min;
+				}
+				for(int i = 0; i < FTR_DIM; i++) {
+					work->buff[j].ftr[i] = (w1 * ftr_x[i] + w2 * ftr_y[i]) / (w1 + w2);
+				}
+				#ifdef MNIST
+				work->buff[j].data_id.data_num = x * y; // ここは，たぶん未使用か後で決めるので，とりあえずこうしておく．
+				#else
+				#ifdef NORMALIZE_MIXED_DATA
+				normalize_ftr(work->buff[j].ftr, before);
+				#endif
+				work->buff[j].data_id = x; // ここは，たぶん未使用か後で決めるので，とりあえずこうしておく．
+				#endif
 			}
-			for(int i = 0; i < FTR_DIM; i++) {
-				work->buff[j].ftr[i] = (w1 * ftr_x[i] + w2 * ftr_y[i]) / (w1 + w2);
-			}
-			#ifdef MNIST
-			work->buff[j].data_id.data_num = x * y; // ここは，たぶん未使用か後で決めるので，とりあえずこうしておく．
-			#else
-			#ifdef NORMALIZE_MIXED_DATA
-			normalize_ftr(work->buff[j].ftr, before);
-			#endif
-			work->buff[j].data_id = x; // ここは，たぶん未使用か後で決めるので，とりあえずこうしておく．
-			#endif
 		}
 	    clock_gettime(CLOCK_METHOD, &tp2);
 		work->mixing_cost += e_time(&tp1, &tp2);

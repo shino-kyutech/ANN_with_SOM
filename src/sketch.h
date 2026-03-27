@@ -361,7 +361,7 @@ void enq_c2_n(QUE_c2 *qe, struct_que_c2_n *que);
 void enq_c2_n_after_deq(QUE_c2 *qe, struct_que_c2_n *que);
 #endif
 
-void set_query_sketch(struct_query_sketch *qs, query_type *query, pivot_type *pivot);
+void set_query_sketch(struct_query_sketch *qs, query_type *query, const pivot_type *pivot);
 void compute_sketch_and_boundary_plus(dist_type bd_plus[][PJT_DIM], int num_queries, struct_query_sketch *qs_all, query_type *query_all, pivot_type *pivot);
 void set_query_sketch_p_boundary_plus(dist_type bd_plus[PJT_DIM], struct_query_sketch *qs, query_type *query, pivot_type *pivot, double p);
 void set_query_sketch_p(struct_query_sketch *qs, query_type *query, pivot_type *pivot, double p);
@@ -587,6 +587,7 @@ answer_type *get_kNN_buffer(kNN_buffer *b, int i);
 answer_type *read_correct_answer(char *answer_csv_file, int num_queries);
 //#ifdef NUM_NN
 answer_type_NN *read_correct_answer_NN(char *answer_csv_file, int num_queries);
+void free_correct_answer_NN(answer_type_NN *ans, int num_queries);
 //#endif
 void sort_answer(int num, answer_type ans[]);
 int answer_check_interval(struct_bucket *bucket, answer_type *ans, interval_list *ivl, kNN_buffer *top_k);

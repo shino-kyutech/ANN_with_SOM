@@ -185,6 +185,10 @@ void close_multi_ftr(struct_multi_ftr *mf);
 int get_ftr_block(struct_multi_ftr *mf, int data_num_list[], int start, int list_length);
 struct_ftr_id *get_next_ftr_id_from_multi_ftr(struct_multi_ftr *mf, int data_num_list[], int start, int list_length);
 
+int get_ftr_block_safe(struct_multi_ftr *mf, int data_num_list[], int start, int list_length);
+struct_ftr_id *get_next_ftr_id_from_multi_ftr_safe(struct_multi_ftr *mf, int data_num_list[], int start, int list_length);
+
+
 void pre_rotation_ftr(ftr_type ftr, int *rotation);
 
 // 合成データ関連の関数

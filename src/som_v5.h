@@ -156,6 +156,10 @@ typedef struct {
     som_info_t *info;   // SOM 情報
 } som_t;
 
+//    int epochs;     // 学習するエポック数
+//    int num_inputs; // 各エポックでの入力数
+//    double eta0;    // 初期学習率
+//    double sigma0;  // 初期近傍幅
 typedef struct {
     int epochs;     // 学習するエポック数
     int num_inputs; // 各エポックでの入力数
@@ -185,13 +189,16 @@ void copy_vec_to_uint8(ftr_element_type *u, vec_t v);
 
 distance_t distance(const vec_t v1, const ftr_element_type *v2, int dim);
 double ea_distance(const vec_t v1, const ftr_element_type *v2, double limit, int dim);
-bmu_result_t select_bmu_naive(som_t *som, ftr_element_type *input);
-bmu_result_t select_bmu(som_t *som, ftr_element_type *input);
+bmu_result_t select_bmu_naive(const som_t *som, ftr_element_type *input);
+bmu_result_t select_bmu(const som_t *som, ftr_element_type *input);
+bmu_result_t refine_seeds(const som_t *som, const ftr_element_type *input, const answer_type candidates[], const int num_seeds, bmu_result_t *second_bmu);
 #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
 struct_bucket *new_bucket_for_som(som_t *som);
 #endif
-void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, som_t *som);
-bmu_result_t select_bmu_by_sketch(som_t *som, ftr_element_type *input, pivot_type *pivot);
+void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, const som_t *som);
+void select_candidates_by_sketch_filtering(const som_t *som, ftr_element_type *input, const pivot_type *pivot, answer_type candidates[], bmu_result_t true_bmu);
+void select_seed_candidates(const som_t *som, ftr_element_type *input, answer_type candidates[], int num_candiadtes, int num_seeds);
+bmu_result_t select_bmu_by_sketch(const som_t *som, ftr_element_type *input, pivot_type *pivot);
 void expand_som(som_t *som);
 void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double eta, double sigma, pivot_type *pivot);
 
@@ -249,6 +256,11 @@ void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
 // pivot: スケッチフィルタリングを用いるときのピボット．使わないときは NULL
 void map_data_batch(som_t *som, work_for_mixing_data *w, int num_input, pivot_type *pivot);
 void map_data_batch_using_graycode_sort(som_t *som, work_for_mixing_data *work, int num_input, pivot_type *pivot);
+void map_dataset(som_t *som, struct_dataset *ds, pivot_type *pivot, int bmu_idx[]);
+void map_dataset_from_ftr_file(som_t *som, int num_ftr_files, char *ftr_filename[], pivot_type *pivot, int bmu_idx[]);
+void make_sketch_of_dataset(struct_multi_ftr *mf, pivot_type *pivot, sketch_type sketch[]);
+void save_sketch(char *sketch_file, sketch_type sketch[], int num_data);
+void load_sketch(char *sketch_file, sketch_type sketch[], int expected_num_data);
 void reset_stats(SOMStage schedule, int grid_x, int grid_y);
 void print_stats(void);
 #ifdef MNIST
@@ -339,3 +351,7 @@ void free_visited_table(visited_t *vtbl);
 
 void quick_partial_sort(graycode_with_id_t arr[], int i, int j);
 void radix_sort_graycode(graycode_with_id_t arr[], int n);
+
+void build_bmu_bkt(const int *bmu_idx, int num_data, int num_units, int *bmu_idx_sorted, int *bkt);
+void save_bmu_bkt(const char *filename, int num_data, int num_units, const int *bmu_idx_sorted, const int *bkt);
+void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_units, int *bmu_idx_sorted, int *bkt);

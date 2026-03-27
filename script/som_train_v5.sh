@@ -18,7 +18,8 @@ mode           = 0 -> map by BMU with or without ANN filtering, 1 -> compare BMU
 output_som     = output som file, NONE.som -> no output
 output_info    = output info file, NONE.info -> no output info
 num_thread     = number of threads
-halfway        = 0 or 1 -> normal sigma decay, 2 -> sigma decay halfway stop, 3 -> one 3rd ... "
+halfway        = 0 or 1 -> normal sigma decay, 2 -> sigma decay halfway stop, 3 -> one 3rd ... 
+normalize      = 0 -> without normalization"
 
 ../src/parameter_check.sh "$param_desc" "$@"
 if [ $? -ne 0 ]; then
@@ -45,6 +46,7 @@ output=$1; shift
 info_out=$1; shift
 num_thread=$1; shift
 halfway=$1; shift
+normalize=$1; shift
 
 pr=som_train_v5
 #dataset=MNIST
@@ -220,6 +222,9 @@ if [ $pivot != NONE.pv ] ; then
 fi
 if [ $halfway -gt 1 ] ; then
 cflags="$cflags -DSIGMA_DECAY_HALFWAY_STOP=${halfway}"
+fi
+if [ $normalize -ne 0 ] ; then
+cflags="$cflags -DNORMALIZE_UNIT_WEIGHTS"
 fi
 
 echo $cflags 

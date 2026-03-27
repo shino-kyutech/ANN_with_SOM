@@ -125,25 +125,25 @@ int main(int argc, char *argv[]) {
         }
         fprintf(stderr, "OK\n");
         #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
-        make_bitcnt_tbl(8);
-        fprintf(stderr, "make bucket for sketches of som ... ");
-        som->bkt = new_bucket_for_som(som);
-        som->que = MALLOC(sizeof(struct_que_c2_n));
-        fprintf(stderr, "OK\n");
-        int num_ne = 0;
-        double sum_bs = 0, sum2_bs = 0;
-        int num_sk = (1ULL << PJT_DIM);
-        printf("number of all sketches = %d (PJT_DIM = %d)\n", num_sk, PJT_DIM);
-        int chk_num_sk = 0;
-        for(sketch_type sk = 0; sk < (1ULL << PJT_DIM); sk++) {
-            int bs = som->bkt->bkt[sk + 1] - som->bkt->bkt[sk];
-            chk_num_sk += bs;
-            sum_bs += bs; sum2_bs += (double) bs * bs;
-            num_ne += (bs != 0);
-        }
-        double ave_bs = sum_bs / num_ne;
-        double std_bs = sqrt(sum2_bs / num_ne - ave_bs * ave_bs);
-        printf("number of nonempty buckets = %d, ave of nonempty bucket size = %.2lf, stdev = %.2lf, chk_num_sk = %d\n", num_ne, ave_bs, std_bs, chk_num_sk);
+            make_bitcnt_tbl(8);
+            fprintf(stderr, "make bucket for sketches of som ... ");
+            som->bkt = new_bucket_for_som(som);
+            som->que = MALLOC(sizeof(struct_que_c2_n));
+            fprintf(stderr, "OK\n");
+            int num_ne = 0;
+            double sum_bs = 0, sum2_bs = 0;
+            int num_sk = (1ULL << PJT_DIM);
+            printf("number of all sketches = %d (PJT_DIM = %d)\n", num_sk, PJT_DIM);
+            int chk_num_sk = 0;
+            for(sketch_type sk = 0; sk < (1ULL << PJT_DIM); sk++) {
+                int bs = som->bkt->bkt[sk + 1] - som->bkt->bkt[sk];
+                chk_num_sk += bs;
+                sum_bs += bs; sum2_bs += (double) bs * bs;
+                num_ne += (bs != 0);
+            }
+            double ave_bs = sum_bs / num_ne;
+            double std_bs = sqrt(sum2_bs / num_ne - ave_bs * ave_bs);
+            printf("number of nonempty buckets = %d, ave of nonempty bucket size = %.2lf, stdev = %.2lf, chk_num_sk = %d\n", num_ne, ave_bs, std_bs, chk_num_sk);
         #endif
     #endif
 

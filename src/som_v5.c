@@ -298,6 +298,9 @@ distance_t distance(const vec_t v1, const ftr_element_type * restrict v2, int di
         dist += (diff >= 0 ? diff : -diff);
     }
 #endif
+#ifdef ENABLE_STATS
+if(STATS_RECORD.enable_distance_computation_count) STATS_RECORD.distance_computation_count++;
+#endif
     return dist;
 }
 
@@ -334,75 +337,76 @@ if(STATS_RECORD.enable_distance_computation_count) STATS_RECORD.distance_computa
 // 全ユニットの重みベクトル（double）から input（uint8）との距離が最小ももの BMU を求めて，その座標を返す． 
 // Naive版：BMU正答率を調べるときに用いるためのもので，この下にある間引き無しのものを同一．
 
-bmu_result_t select_bmu_naive(som_t *som, ftr_element_type *input) {
+bmu_result_t select_bmu_naive(const som_t *som, ftr_element_type *input) {
     const int H = som->grid_y;
     const int W = som->grid_x;
     distance_t min_dist = DIST_MAX;
     int bmu_x = -1, bmu_y = -1;
-#ifdef MEASURE_TE
+    #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
     distance_t second_min = DIST_MAX;
     int second_x = -1, second_y = -1;
-#endif
+    #endif
 
-#ifdef ENABLE_STATS
-    STATS_RECORD.enable_distance_computation_count = 0;
-#endif
-
+    #ifdef ENABLE_STATS
+    int before = STATS_RECORD.enable_distance_computation_count; // 元の状態を記憶
+    STATS_RECORD.enable_distance_computation_count = 0; // この関数内での距離計算はカウントしないようにする．
+    #endif
+/*
 #if defined(_OPENMP) && NUM_THREADS > 1
 #pragma omp parallel
 {
     distance_t local_min_dist = DIST_MAX;
     int local_min_x = -1, local_min_y = -1;
-#ifdef MEASURE_TE
+    #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
     distance_t local_second_min = DIST_MAX;
     int local_second_x = -1, local_second_y = -1;
-#endif
+    #endif
 
-#pragma omp for nowait
+#pragma omp for
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
             int idx = IDX_OF_Y_X(W, y, x);
             distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input, FTR_DIM);
 
             if(d < local_min_dist) {
-#ifdef MEASURE_TE
+                #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
                 local_second_min = local_min_dist;
                 local_second_x   = local_min_x;
                 local_second_y   = local_min_y;
-#endif
+                #endif
                 local_min_dist = d;
                 local_min_x = x;
                 local_min_y = y;
             }
             else if(d == local_min_dist && idx < IDX_OF_Y_X(W, local_min_y, local_min_x)) {
-#ifdef MEASURE_TE
+                #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
                 local_second_min = local_min_dist;
                 local_second_x   = local_min_x;
                 local_second_y   = local_min_y;
-#endif
+                #endif
                 local_min_x = x;
                 local_min_y = y;
             }
-#ifdef MEASURE_TE
+            #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
             else if(d < local_second_min || (d == local_second_min && idx < IDX_OF_Y_X(W, local_second_y, local_second_x))) {
                 local_second_min = d;
                 local_second_x = x;
                 local_second_y = y;
             }
-#endif
+            #endif
         }
     }
 
 #pragma omp critical
     {
-#ifndef MEASURE_TE
+    #ifndef MEASURE_TE
         if (local_min_dist < min_dist || (local_min_dist == min_dist &&
             IDX_OF_Y_X(W, local_min_y, local_min_x) < IDX_OF_Y_X(W, bmu_y, bmu_x))) {
             min_dist = local_min_dist;
             bmu_x = local_min_x;
             bmu_y = local_min_y;
         }
-#else
+    #elif !defined(REPORT_ANN_BMU)
         // 候補4つから上位2つを再選択
         double cand_dist[4] = { min_dist, second_min, local_min_dist, local_second_min };
         int cand_x[4] =      { bmu_x,    second_x,   local_min_x,    local_second_x };
@@ -429,9 +433,113 @@ bmu_result_t select_bmu_naive(som_t *som, ftr_element_type *input) {
                 }
             }
         }
-#endif
+    #endif
     }
 }
+*/
+#if defined(_OPENMP) && NUM_THREADS > 1
+
+#pragma omp parallel
+{
+    distance_t local_min_dist = DIST_MAX;
+    int local_bmu_x = -1, local_bmu_y = -1;
+
+    #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+    distance_t local_second_min = DIST_MAX;
+    int local_second_x = -1, local_second_y = -1;
+    #endif
+
+    #pragma omp for
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+
+            distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input, FTR_DIM);
+            int idx = IDX_OF_Y_X(W, y, x);
+
+            // --- ここはシングル版そのまま ---
+            if (local_bmu_x < 0 || d < local_min_dist) {
+                #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+                local_second_min = local_min_dist;
+                local_second_x = local_bmu_x;
+                local_second_y = local_bmu_y;
+                #endif
+
+                local_min_dist = d;
+                local_bmu_x = x;
+                local_bmu_y = y;
+            }
+            else if (d == local_min_dist &&
+                     idx < IDX_OF_Y_X(W, local_bmu_y, local_bmu_x)) {
+
+                #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+                local_second_min = local_min_dist;
+                local_second_x = local_bmu_x;
+                local_second_y = local_bmu_y;
+                #endif
+
+                local_bmu_x = x;
+                local_bmu_y = y;
+            }
+            #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+            else if (local_second_x < 0 ||
+                     d < local_second_min ||
+                     (d == local_second_min &&
+                      idx < IDX_OF_Y_X(W, local_second_y, local_second_x))) {
+
+                local_second_min = d;
+                local_second_x = x;
+                local_second_y = y;
+            }
+            #endif
+        }
+    }
+
+    // --- ここで1回だけ安全にマージ ---
+    #pragma omp critical
+    {
+        if (local_bmu_x >= 0) {
+
+            int local_idx = IDX_OF_Y_X(W, local_bmu_y, local_bmu_x);
+
+            if (bmu_x < 0 ||
+                local_min_dist < min_dist ||
+                (local_min_dist == min_dist &&
+                 local_idx < IDX_OF_Y_X(W, bmu_y, bmu_x))) {
+
+                #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+                // globalのsecondは一旦押し下げる
+                second_min = min_dist;
+                second_x = bmu_x;
+                second_y = bmu_y;
+                #endif
+
+                min_dist = local_min_dist;
+                bmu_x = local_bmu_x;
+                bmu_y = local_bmu_y;
+            }
+            #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
+            else if (local_second_x >= 0) {
+
+                int local_second_idx = IDX_OF_Y_X(W, local_second_y, local_second_x);
+
+                if (second_x < 0 ||
+                    local_second_min < second_min ||
+                    (local_second_min == second_min &&
+                     local_second_idx < IDX_OF_Y_X(W, second_y, second_x))) {
+
+                    // BMUと同じなら除外
+                    if (!(local_second_x == bmu_x && local_second_y == bmu_y)) {
+                        second_min = local_second_min;
+                        second_x = local_second_x;
+                        second_y = local_second_y;
+                    }
+                }
+            }
+            #endif
+        }
+    }
+}
+
 #else
 // シングルスレッド版
 for (int y = 0; y < H; y++) {
@@ -440,30 +548,30 @@ for (int y = 0; y < H; y++) {
         int idx = IDX_OF_Y_X(W, y, x);
 
         if(d < min_dist) {
-#ifdef MEASURE_TE
+            #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
             second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
-#endif
+            #endif
             min_dist = d; bmu_x = x; bmu_y = y;
         }
         else if(d == min_dist && idx < IDX_OF_Y_X(W, bmu_y, bmu_x)) {
-#ifdef MEASURE_TE
+            #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
             second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
-#endif
+            #endif
             bmu_x = x; bmu_y = y;
         }
-#ifdef MEASURE_TE
+        #if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
         else if(d < second_min || (d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x))) {
             second_min = d; second_x = x; second_y = y;
         }
-#endif
+        #endif
     }
 }
 #endif
 
 #ifdef ENABLE_STATS
-STATS_RECORD.enable_distance_computation_count = 1;
+STATS_RECORD.enable_distance_computation_count = before; // 元の状態に戻す．
 
-#ifdef MEASURE_TE
+#if defined(MEASURE_TE) && !defined(REPORT_ANN_BMU)
 if (second_x >= 0) {
     int dx = abs(bmu_x - second_x); dx = dx < (W - dx) ? dx : (W - dx);
     int dy = abs(bmu_y - second_y); dy = dy < (H - dy) ? dy : (H - dy);
@@ -493,7 +601,7 @@ typedef struct {
 
 #if GRID_STRIDE_EFFECTIVE == 1
 // Without using SKETCH FILTERING && without GRID-STRIDE (間引き事前審査なし)
-bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
+bmu_result_t select_bmu(const som_t *som, ftr_element_type *input) {
     static int first = 1;
     if(first) {
         printf("select_bmu without using STRIDE\n"); first = 0;
@@ -557,7 +665,7 @@ bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
 // Without using SKETCH FILTERING && GRID_STRIDE（間引き事前審査後，近傍補正）
 // GRID_STRIDE_EFFECTIVE = 間引く間隔，NUM_SEED_CANDIDATES = 事前審査を通過させる候補数（近傍補正対象）
 // REFINE_STEPS = 近傍補正のステップ数
-bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
+bmu_result_t select_bmu(const som_t *som, ftr_element_type *input) {
     static int first = 1;
     if(first) {
         printf("select_bmu with STRIDE = %d, NUM_SEED_CANDIDATES = %d\n", GRID_STRIDE_EFFECTIVE, NUM_SEED_CANDIDATES); first = 0;
@@ -603,7 +711,6 @@ bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
         #pragma omp critical
         {
             for(int k = 0; k < NUM_SEED_CANDIDATES; k++) {
-//                double d = local_candidates[k].dist;
                 dist_type d = local_candidates[k].dist;
                 if(d >= UINT_MAX) continue;
                 for(int m = 0; m < NUM_SEED_CANDIDATES; m++) {
@@ -638,20 +745,20 @@ bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
     }
     #endif
 
-    // 事前審査で求めた各候補の近傍（周囲ユニット）を精査
-    double min_dist = candidates[0].dist;                                               // 事前審査で見つけた最小距離
-    int bmu_x = IDX_TO_X(W,candidates[0].data_num), bmu_y = IDX_TO_Y(W,candidates[0].data_num);   // その格子座標    
-
     // GRID-STRIDE法で求めた事前審査で求めた候補が真のBMUかどうかを調べる．(実装の都合上，スケッチフィルタリングでの候補がBMUを見つけたことにする)
     #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
         static int first2 = 1;
         bmu_result_t true_bmu = { .grid = {.x = 0, .y = 0}, .qe = 0 };
         if(first2) fprintf(stderr, "REPORT_ANN_BMU: using select_bmu_naive\n");
         true_bmu = select_bmu_naive(som, input);
-        if((bmu_x == true_bmu.grid.x) && (bmu_y == true_bmu.grid.y)) {
+        if((IDX_TO_X(W,candidates[0].data_num) == true_bmu.grid.x) && (IDX_TO_Y(W,candidates[0].data_num) == true_bmu.grid.y)) {
             STATS_RECORD.true_bmu_correctly_selected_by_sketch++;
         }
     #endif
+/*
+    // 事前審査で求めた各候補の近傍（周囲ユニット）を精査
+    double min_dist = candidates[0].dist;                                               // 事前審査で見つけた最小距離
+    int bmu_x = IDX_TO_X(W,candidates[0].data_num), bmu_y = IDX_TO_Y(W,candidates[0].data_num);   // その格子座標    
 
     static visited_t *vtbl = NULL;
     static int tbl_size = 0;
@@ -693,10 +800,7 @@ bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
                 }
             }
         }
-//        PRINT_VISITED
     }
-//    getchar();
-///*
     // ここで，最後にもう一度，近傍補正行う．
     // 上で求めた bmu_x, bmu_y の8近傍を見てみる．
     for(int dy = -1; dy <= 1; dy++) {
@@ -718,25 +822,140 @@ bmu_result_t select_bmu(som_t *som, ftr_element_type *input) {
             }
         }
     }
-//*/
+*/
 
+    bmu_result_t dummy;
+    bmu_result_t refined_bmu = refine_seeds(som, input, candidates, NUM_SEED_CANDIDATES, &dummy);
     // GRID-STRIDE法で求めたBMUが真のBMUかどうかを調べる．
     #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
-        if((bmu_x == true_bmu.grid.x) && (bmu_y == true_bmu.grid.y)) {
+//    printf("true_bmu = (%d, %d), refined_bmu = (%d, %d)\n", true_bmu.grid.x, true_bmu.grid.y, refined_bmu.grid.x, refined_bmu.grid.y); getchar();
+//        if((bmu_x == true_bmu.grid.x) && (bmu_y == true_bmu.grid.y)) {
+        if((refined_bmu.grid.x == true_bmu.grid.x) && (refined_bmu.grid.y == true_bmu.grid.y)) {
             STATS_RECORD.true_bmu_correctly_selected++;
         }
         first2 = 0;
     #endif
 
 
+//    #ifdef ENABLE_STATS
+//    STATS_RECORD.sum_qe += sqrt(min_dist);
+//    STATS_RECORD.sum2_qe += min_dist;
+//    #endif
+//    return (bmu_result_t){ (grid_t){ .x = bmu_x, .y = bmu_y}, .qe = min_dist };
     #ifdef ENABLE_STATS
-    STATS_RECORD.sum_qe += sqrt(min_dist);
-    STATS_RECORD.sum2_qe += min_dist;
+    STATS_RECORD.sum_qe += sqrt(refined_bmu.qe);
+    STATS_RECORD.sum2_qe += refined_bmu.qe;
     #endif
-    return (bmu_result_t){ (grid_t){ .x = bmu_x, .y = bmu_y}, .qe = min_dist };
+    return refined_bmu;
 }
 
 #endif
+
+#ifndef NUM_K_FOR_BMU
+#define NUM_K_FOR_BMU 100
+#endif
+
+// 事前審査（GRID-STRIDE法で間引いたユニットから選択）で求めた各SEED候補の近傍（周囲ユニット）を精査
+bmu_result_t refine_seeds(const som_t *som, const ftr_element_type *input, const answer_type candidates[], const int num_seeds, bmu_result_t *second_bmu)
+{
+    const int H = som->grid_y, W = som->grid_x;
+    double min_dist = candidates[0].dist;                                               // 事前審査で見つけた最小距離
+    int bmu_x = IDX_TO_X(W,candidates[0].data_num), bmu_y = IDX_TO_Y(W,candidates[0].data_num);   // その格子座標    
+    #ifdef MEASURE_TE
+        distance_t second_min = candidates[1].dist; // 事前審査で見つけた2番目に小さい距離
+        int second_x = IDX_TO_X(W,candidates[1].data_num), second_y = IDX_TO_Y(W,candidates[1].data_num);
+    #endif
+
+    // 重複訪問を避けるために，訪問済みのユニットを記録する準備．
+    static visited_t *vtbl = NULL;
+    static int tbl_size = 0;
+    if(vtbl == NULL) {
+        vtbl = new_visited_table(H * W);
+        tbl_size = H * W;
+    } else if(H * W > tbl_size) {
+        free_visited_table(vtbl);
+        vtbl = new_visited_table(H * W);
+        tbl_size = H * W;
+    }
+    // 訪問済みのユニットを記録（ただし，事前審査で候補に残ったものだけ．全部記録するとコストがかかり過ぎる）
+    CLEAR_VISITED(vtbl);
+    for(int c = 0; c < NUM_SEED_CANDIDATES; c++) {
+        if(candidates[c].data_num != -1) { SET_VISITED(vtbl, candidates[c].data_num); }
+    }
+
+    for(int c = 0; c < NUM_SEED_CANDIDATES; c++) {
+        if(candidates[c].data_num < 0) continue; // 上で求めているので，この判定は不要．というより，ここでcontinueとなるときは，ちゃんと動かないはず．
+        int cx = IDX_TO_X(W, candidates[c].data_num);
+        int cy = IDX_TO_Y(W, candidates[c].data_num);
+        int steps = REFINEMENT_STEPS_EFFECTIVE;
+        for(int dy = -steps; dy <= steps; dy++) {
+            int y = (cy + dy + H) % H; // トーラス対応
+            for(int dx = -steps; dx <= steps; dx++) {
+                if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み
+                int x = (cx + dx + W) % W; // トーラス対応
+                int idx = IDX_OF_Y_X(W, y, x);
+                if(IS_VISITED(vtbl, idx)) continue;
+                SET_VISITED(vtbl, idx);
+                distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input, FTR_DIM);
+                if(d < min_dist) {
+                    #ifdef MEASURE_TE
+                        second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
+                    #endif
+                    min_dist = d;
+                    bmu_x = x;
+                    bmu_y = y;
+                } else if(d == min_dist && (IDX_OF_Y_X(W, y, x) < IDX_OF_Y_X(W, bmu_y, bmu_x))) {
+                    #ifdef MEASURE_TE
+                        second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
+                    #endif
+                    bmu_x = x;
+                    bmu_y = y;
+                }
+                #ifdef MEASURE_TE
+                else if(idx != IDX_OF_Y_X(W, bmu_y, bmu_x) && (d < second_min ||(d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x)))) {
+                    second_min = d; second_x = x; second_y = y;
+                }
+                #endif
+            }
+        }
+    }
+    // ここで，最後にもう一度，近傍補正行う．
+    // 上で求めた bmu_x, bmu_y の8近傍を見てみる．
+    for(int dy = -1; dy <= 1; dy++) {
+        int y = (bmu_y + dy + H) % H; // トーラス対応
+        for(int dx = -1; dx <= 1; dx++) {
+            if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み（のはず）
+            int x = (bmu_x + dx + W) % W; // トーラス対応
+            int idx = IDX_OF_Y_X(W, y, x);
+            if(IS_VISITED(vtbl, idx)) continue;
+            SET_VISITED(vtbl, idx);
+            double d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input, FTR_DIM);
+            if(d < min_dist) {
+                #ifdef MEASURE_TE
+                    second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
+                #endif
+                min_dist = d;
+                bmu_x = x;
+                bmu_y = y;
+            } else if(d == min_dist && (IDX_OF_Y_X(W, y, x) < IDX_OF_Y_X(W, bmu_y, bmu_x))) {
+                #ifdef MEASURE_TE
+                    second_min = min_dist; second_x = bmu_x; second_y = bmu_y;
+                #endif
+                bmu_x = x;
+                bmu_y = y;
+            }
+            #ifdef MEASURE_TE
+            else if(d < second_min || (d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x))) {
+                second_min = d; second_x = x; second_y = y;
+            }
+            #endif
+        }
+    }
+    #ifdef MEASURE_TE
+    second_bmu->grid.x = second_x; second_bmu->grid.y = second_y; second_bmu->qe = second_min;
+    #endif
+    return (bmu_result_t){ (grid_t){ .x = bmu_x, .y = bmu_y}, .qe = min_dist };
+}
 
 #ifdef PIVOT_FILE
 
@@ -786,7 +1005,7 @@ struct_bucket *new_bucket_for_som(som_t *som)
 // #if GRID_STRIDE_EFFECTIVE >= 2 && defined(REFINE_AT_SKETCH_FILTERING)
 //  =>  それぞれの8近傍を何段階か展開して，補正によって選び直す候補をリストを作成する（ここは直列）．
 //      最後に，それから NUM_K_FOR_BMU 個を選んで，BMU候補として返す．
-void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, som_t *som) {
+void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, const som_t *som) {
     static int first = 1;
     const int H = som->grid_y;
     const int W = som->grid_x;
@@ -849,8 +1068,10 @@ void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, som_t *som)
         }
     #endif
     clock_gettime(CLOCK_METHOD, &tp4);
+    #ifdef ENABLE_STATS
     STATS_RECORD.cost_priority += e_time(&tp3, &tp4);
     STATS_RECORD.priority_computation_count += (H / GRID_STRIDE_EFFECTIVE) * (W / GRID_STRIDE_EFFECTIVE);
+    #endif
 
     // kNN_buffer に priority を idx とともに push（直列）して，上位を選択する．
     for(int y = 0; y < H; y += GRID_STRIDE_EFFECTIVE){
@@ -896,8 +1117,9 @@ void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, som_t *som)
         flush_kNN_buffer(knn);
     #endif
     clock_gettime(CLOCK_METHOD, &tp2);
+    #ifdef ENABLE_STATS
     STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
-
+    #endif
 }
 
 static inline int torus_L1(int x, int y, int tx, int ty, int W, int H)
@@ -911,18 +1133,146 @@ static inline int torus_L1(int x, int y, int tx, int ty, int W, int H)
     return dx + dy;
 }
 
+// スケッチフィルタリングで候補を求める（列挙法と走査法）
+// 求めた NUM_K_FOR_BMU 個の候補は，candidates に格納する．
+// 列挙法は，ENUMERATION_BY_SINGLE_THREAD_ONLY のみ対応．並列化版は未完成．
+void select_candidates_by_sketch_filtering(const som_t *som, ftr_element_type *input, const pivot_type *pivot, answer_type candidates[], bmu_result_t true_bmu) {
+//    const int H = som->grid_y;
+//    const int W = som->grid_x;
+//    #ifdef NUM_THREADS
+//    const int nt = NUM_THREADS;
+//    #else
+//    const int nt = 1;
+//    #endif
+    // input を質問とする priority 計算の準備
+    struct_query_sketch qs;
+    static query_type query = {.query_num = 0, .ftr = NULL};
+    query.query_num++;
+    query.ftr = input;
+    set_query_sketch(&qs, &query, pivot);
+
+    // スケッチを用いた非対称距離によって上位 NUM_K_FOR_BMU 個を選ぶ．
+    struct timespec tp1, tp2;
+    clock_gettime(CLOCK_METHOD, &tp1);
+    #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
+        // 列挙法を用いる．
+        static interval_list *ivl = NULL;
+        static int fst = 1;
+        #ifdef ENUMERATION_BY_SINGLE_THREAD_ONLY
+        int nt_for_enumeration = 1;
+        #else
+        int nt_for_enumeration = NUM_THREADS;
+        #endif
+        if(ivl == NULL) ivl = new_interval_list(nt_for_enumeration, NUM_K_FOR_BMU);
+        if(fst) { fprintf(stderr, "filtering_by_sketch_enumeration_c2_n_interval (nt for enumeration = %d) ... ", nt_for_enumeration);}
+        int nc = filtering_by_sketch_enumeration_c2_n_interval(&qs, som->bkt, som->que, ivl, NUM_K_FOR_BMU);
+        if(fst) { fprintf(stderr, "OK: nc = %d\n", nc);}
+        fst=0;
+
+        // 求めた候補を candidates に格納．区間表現を用いる列挙法では，目標より多く候補が求められている（priorityが同じものが複数ある場合）が，ここでは，目標数だけを格納する．
+        int num_candidates = 0;
+        for(int t = 0; t < ivl->nt && num_candidates < NUM_K_FOR_BMU; t++) {
+            interval *list = ivl->list + t * ivl->size; // 区間リスト（一本のlistをsize個ごとに区切ってそれぞれをスレッドで用いる）
+            int lg = ivl->lg[t];                        // 区間数
+            for(int a = 0; a < lg && num_candidates < NUM_K_FOR_BMU; a++) {
+                for(int z = list[a].start; z < list[a].start + list[a].run && num_candidates < NUM_K_FOR_BMU; z++) {
+                    int idx = som->bkt->idx[z];
+                    candidates[num_candidates++].data_num = idx;
+                    // candidates[num_candidates++].dist = unknown; // ここでは，未定のまま．
+                }
+            }
+        }
+        // フィルタリングで求めた個数が目標に達していないことは，まずないはず．でも，念のため，不足しているなら，無効の候補 idx として -1 を格納しておく．
+        while(num_candidates < NUM_K_FOR_BMU) {
+            candidates[num_candidates++].data_num = -1;
+        }
+    #else
+        // 対象ユニットの全数走査で行う．
+        // SOM の全ユニットに対して，スケッチを用いた非対称距離によって上位 NUM_K_FOR_BMU 個を選ぶ．
+        // ただし，GRID_STRIDE_EFFECTIVE > 1 のときは，間引いたユニットから選ぶ．
+        // 検索対象のユニット数がNUM_K_FOR_BMUのときは，全部が候補になる（priority計算は無駄だけれど，そのままにする．
+        static kNN_buffer *knn = NULL;
+        if(knn == NULL) knn = new_kNN_buffer(NUM_K_FOR_BMU);
+        select_bmu_candidates(knn, &qs, som);
+        int num_k = NUM_K_FOR_BMU;
+        if(knn->num < num_k) num_k = knn->num;
+
+        // 求めた候補を candidates に格納．
+        int num_candidates = 0;
+        for(num_candidates = 0; num_candidates < num_k; num_candidates++) {
+            candidates[num_candidates] = knn->buff[num_candidates];
+        }
+        // フィルタリングで求めた個数が目標に達していないことは，まずないはず．でも，念のため，不足しているなら，無効の候補 idx として -1 を格納しておく．
+        while(num_candidates < NUM_K_FOR_BMU) {
+            candidates[num_candidates++].data_num = -1;
+        }
+    #endif
+    clock_gettime(CLOCK_METHOD, &tp2);
+    #ifdef ENABLE_STATS
+    STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
+    #endif
+
+    // 念のため，候補に重複がないかをチェック
+    for(int c = 0; c < NUM_SEED_CANDIDATES - 1; c++) {
+        int idx = candidates[c].data_num;
+        if(idx < 0) continue;
+        for(int d = c + 1; d < NUM_SEED_CANDIDATES; d++) {
+            if(idx == candidates[d].data_num) {
+                fprintf(stderr, "duplicate seed! candidates[%d].data_num = candidates[%d].data_num = %d\n", c, d, idx); getchar();
+            }
+        }
+    }
+
+    // スケッチフィルタリングで求めたBMU候補内に真のBMUが含まれているかどうかを調べる．
+    #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
+        // true_bmu_grid.x = -1 --> dummy，正答率は調べない．
+        if(true_bmu.grid.x  >= 0) {
+            int within_steps = 0;
+            for(int z = 0; z < NUM_K_FOR_BMU; z++) {
+                int idx = candidates[z].data_num;
+                if(idx < 0) continue;
+                int x = IDX_TO_X(som->grid_x, idx);
+                int y = IDX_TO_Y(som->grid_x, idx);
+                if(torus_L1(x, y, true_bmu.grid.x, true_bmu.grid.y, som->grid_x, som->grid_y) <= REFINEMENT_STEPS_EFFECTIVE) {
+                    within_steps = 1;
+                }
+                if((x == true_bmu.grid.x) && (y == true_bmu.grid.y)) {
+                    STATS_RECORD.true_bmu_correctly_selected_by_sketch++;
+                    break;
+                }
+            }
+            if(within_steps) STATS_RECORD.true_bmu_selected_within_refinement_steps_by_sketch++;
+        } 
+    #endif 
+}
+
+// candidates に格納されている候補から，実距離によって上位（距離が近いもの）を選ぶ．
+void select_seed_candidates(const som_t *som, ftr_element_type *input, answer_type candidates[], int num_candiadtes, int num_seeds) {
+
+    for(int i = 0; i < num_candiadtes; i++) {
+        if(candidates[i].data_num < 0) {
+            candidates[i].dist = UINT_MAX;
+        } else {
+            candidates[i].dist = distance(som->weight[candidates[i].data_num], input, FTR_DIM);
+        }
+    }
+    quick_sort_answer(candidates, 0, num_candiadtes - 1);
+
+}
+
 // SOM 学習時（som_train_v2 の main から呼び出される）は，重みベクトルが double などで表現されているものを用いる．
 // MAPIING 時には，重みベクトルは uint8 で表現されているものを用いる．
 // いずれの場合も，重みベクトルは vec_t 型に統一されているので，問題ないはず．
 // Multi thread と single-thread 共通
-bmu_result_t select_bmu_by_sketch(som_t *som, ftr_element_type *input, pivot_type *pivot) {
-    const int H = som->grid_y;
-    const int W = som->grid_x;
-    #ifdef NUM_THREADS
-    const int nt = NUM_THREADS;
-    #else
-    const int nt = 1;
-    #endif
+bmu_result_t select_bmu_by_sketch(const som_t *som, ftr_element_type *input, pivot_type *pivot) {
+//    const int H = som->grid_y;
+//    const int W = som->grid_x;
+//    #ifdef NUM_THREADS
+//    const int nt = NUM_THREADS;
+//    #else
+//    const int nt = 1;
+//    #endif
+/*
     // input を質問とする priority 計算の準備
     struct_query_sketch qs;
     static query_type query = {.query_num = 0, .ftr = NULL};
@@ -940,43 +1290,17 @@ bmu_result_t select_bmu_by_sketch(som_t *som, ftr_element_type *input, pivot_typ
         #ifdef ENUMERATION_BY_SINGLE_THREAD_ONLY
         int nt_for_enumeration = 1;
         #else
-        int nt_for_enumeration = nt;
+        int nt_for_enumeration = NUM_THREADS;
         #endif
         if(ivl == NULL) ivl = new_interval_list(nt_for_enumeration, NUM_K_FOR_BMU);
-if(fst) { fprintf(stderr, "filtering_by_sketch_enumeration_c2_n_interval (nt for enumeration = %d) ... ", nt_for_enumeration);}
+        if(fst) { fprintf(stderr, "filtering_by_sketch_enumeration_c2_n_interval (nt for enumeration = %d) ... ", nt_for_enumeration);}
         int nc = filtering_by_sketch_enumeration_c2_n_interval(&qs, som->bkt, som->que, ivl, NUM_K_FOR_BMU);
-if(fst) { fprintf(stderr, "OK: nc = %d\n", nc);}
-fst=0;
-
-/*
-{
-    int nt = ivl->nt, total_nc = 0;
-    printf("nt = %d\n", nt);
-    for(int t = 0; t < nt; t++) {
-        interval *list = ivl->list + ivl->size * t;
-        int lg = ivl->lg[t];
-        printf("lg = %d\n", lg);
-        int nc = 0;
-        for(int i = 0; i < lg; i++) {
-            printf("run = %d\n", list[i].run);
-            nc += list[i].run;
-        }
-        printf("nc[%d] = %d\n", t, nc);
-        total_nc += nc;
-    }
-    printf("total_nc = %d\n", total_nc);
-    getchar();
-}
-*/
+        if(fst) { fprintf(stderr, "OK: nc = %d\n", nc);}
+        fst=0;
 
         clock_gettime(CLOCK_METHOD, &tp2);
         STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
 
-        //    {
-    //        for(int k = 0; k < num_k; k++) {
-    //            printf("qn = %d, data_num = %d, dist = %d\n", qs.query.query_num, knn->buff[k].data_num, knn->buff[k].dist);
-    //        }
-    //    }
         // スケッチフィルタリングで求めたBMU候補内に真のBMUが含まれているかどうかを調べる．
         #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
             static int first = 1;
@@ -987,13 +1311,11 @@ fst=0;
             for(int t = 0; t < ivl->nt; t++) {
                 interval *list = ivl->list + t * ivl->size; // 区間リスト（一本のlistをsize個ごとに区切ってそれぞれをスレッドで用いる）
                 int lg = ivl->lg[t];                        // 区間数
-// printf("t = %d, lg = %d\n", t, lg);
                 for(int a = 0; a < lg; a++) {
                     for(int z = list[a].start; z < list[a].start + list[a].run; z++) {
                         int idx = som->bkt->idx[z];
                         int x = IDX_TO_X(som->grid_x, idx);
                         int y = IDX_TO_Y(som->grid_x, idx);
-// printf("%d, %d, %d\n",query.query_num,y,x);
                         if(torus_L1(x, y, true_bmu.grid.x, true_bmu.grid.y, W, H) <= REFINEMENT_STEPS_EFFECTIVE) {
                             within_steps = 1;
                         }
@@ -1003,10 +1325,8 @@ fst=0;
                         }
                     }
                 }
-//  getchar();
             }
             if(within_steps) STATS_RECORD.true_bmu_selected_within_refinement_steps_by_sketch++;
-//fprintf(stderr, "check loop done\n");
         #endif
 
         // まず，スケッチによって求めた候補ユニットからベクトル距離によって上位 NUM_SEED_CANDIDATES 個を選ぶ．
@@ -1016,8 +1336,6 @@ fst=0;
             candidates[i].dist = UINT_MAX;
             candidates[i].data_num = -1;
         }
-
-//fprintf(stderr, "Seed selection ... \n");
 
         // 粗探索：スケッチによって求めた候補（間引かれているかもしれない）から NUM_SEED_CANDIDATES 個に絞り込む．
         #if defined(_OPENMP) && NUM_THREADS > 1
@@ -1029,9 +1347,6 @@ fst=0;
                     local_candidates[i].data_num = -1;
                 }
 
-//                int t = omp_get_thread_num();
-//                interval *list = ivl->list + t * ivl->size; // 区間リスト（一本のlistをsize個ごとに区切ってそれぞれをスレッドで用いる）
-//                int lg = ivl->lg[t];                        // 区間数
                 interval *list = ivl->list; // 区間リスト（一本のlistをsize個ごとに区切ってそれぞれをスレッドで用いる）
                 int lg = ivl->lg[0];                        // 区間数
                 #pragma omp for nowait
@@ -1058,7 +1373,6 @@ fst=0;
                 #pragma omp critical
                 {
                     for(int k = 0; k < NUM_SEED_CANDIDATES; k++) {
-//                        double d = local_candidates[k].dist;
                         dist_type d = local_candidates[k].dist;
                         if(d >= UINT_MAX) continue;
                         for(int m = 0; m < NUM_SEED_CANDIDATES; m++) {
@@ -1073,7 +1387,6 @@ fst=0;
                     }
                 }
             }
-//fprintf(stderr, " done!\n");
         #else
             // シングルスレッド版
             for(int a = 0; a < ivl->lg[0]; a++) {
@@ -1095,6 +1408,7 @@ fst=0;
                 }
             }
         #endif
+
     #else
         // 対象ユニットの全数走査で行う．
         // SOM の全ユニットに対して，スケッチを用いた非対称距離によって上位 NUM_K_FOR_BMU 個を選ぶ．
@@ -1106,11 +1420,6 @@ fst=0;
         int num_k = NUM_K_FOR_BMU;
         if(knn->num < num_k) num_k = knn->num;
 
-    //    {
-    //        for(int k = 0; k < num_k; k++) {
-    //            printf("qn = %d, data_num = %d, dist = %d\n", qs.query.query_num, knn->buff[k].data_num, knn->buff[k].dist);
-    //        }
-    //    }
         // スケッチフィルタリングで求めたBMU候補内に真のBMUが含まれているかどうかを調べる．
         #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
             static int first = 1;
@@ -1167,7 +1476,6 @@ fst=0;
                 #pragma omp critical
                 {
                     for(int k = 0; k < NUM_SEED_CANDIDATES; k++) {
-//                        double d = local_candidates[k].dist;
                         dist_type d = local_candidates[k].dist;
                         if(d >= UINT_MAX) continue;
                         for(int m = 0; m < NUM_SEED_CANDIDATES; m++) {
@@ -1202,11 +1510,8 @@ fst=0;
             }
         #endif
     #endif
-
-//    for(int c = 0; c < NUM_SEED_CANDIDATES; c++) {
-//        printf("qn = %d, c[%d].data_num = %d, c[%d].dist = %d\n", qs.query.query_num, c, candidates[c].data_num, c, candidates[c].dist);
-//    }
-
+*/
+/*
     for(int c = 0; c < NUM_SEED_CANDIDATES - 1; c++) {
         int idx = candidates[c].data_num;
         if(idx < 0) continue;
@@ -1216,7 +1521,8 @@ fst=0;
             }
         }
     }
-    
+*/
+/*
     // 各候補の周囲ユニットを精査
     distance_t min_dist = candidates[0].dist;       // 事前審査で見つけた最小距離
     int bmu_x = IDX_TO_X(W,candidates[0].data_num), bmu_y = IDX_TO_Y(W,candidates[0].data_num);   // その格子座標
@@ -1236,15 +1542,13 @@ fst=0;
         vtbl = new_visited_table(H * W);
         tbl_size = H * W;
     }
-    // 訪問済みのユニットを記録（ただし，事前審査で候補に残ったものだけ．全部記録するとコストがかかり過ぎる）
     CLEAR_VISITED(vtbl);
     for(int c = 0; c < NUM_SEED_CANDIDATES; c++) { SET_VISITED(vtbl, candidates[c].data_num); }
-//#define REFINE_STEP_BY_STEP
+
     #ifdef REFINE_STEP_BY_STEP
         int refinement_finished[NUM_SEED_CANDIDATES] = {0}; // 8近傍（24近傍）を調べて，それより改善できなかったら refinement_finised[c] = 1 とする．
         int remain = NUM_SEED_CANDIDATES;
         while(remain) {
-//            printf("remain = %d\n", remain);
             for(int c = 0; c < NUM_SEED_CANDIDATES; c++) {
                 if(candidates[c].data_num < 0) continue; // 上で求めているので，この判定は不要．というより，ここでcontinueとなるときは，ちゃんと動いていないはず．
                 if(refinement_finished[c]) continue;
@@ -1277,7 +1581,6 @@ fst=0;
                         }
                         #ifdef MEASURE_TE
                         else if(idx != IDX_OF_Y_X(W, bmu_y, bmu_x) && (d < second_min ||(d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x)))) {
-        //				else if(d < second_min || (d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x))) {
                             second_min = d; second_x = x; second_y = y;
                         }
                         #endif
@@ -1319,7 +1622,6 @@ fst=0;
                     }
                     #ifdef MEASURE_TE
                     else if(idx != IDX_OF_Y_X(W, bmu_y, bmu_x) && (d < second_min ||(d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x)))) {
-    //				else if(d < second_min || (d == second_min && idx < IDX_OF_Y_X(W, second_y, second_x))) {
                         second_min = d; second_x = x; second_y = y;
                     }
                     #endif
@@ -1363,10 +1665,30 @@ fst=0;
         }
         #endif
     #endif
+*/
+
+    bmu_result_t true_bmu = { .grid = {.x = 0, .y = 0}, .qe = 0 };
+    #if defined(ENABLE_STATS) && defined(REPORT_ANN_BMU) 
+        true_bmu = select_bmu_naive(som, input);
+    #endif
+    // スケッチフィルタリングで NUM_K_FOR_BMU 個の候補を求める．
+    static answer_type *candidates = NULL;
+    if(candidates == NULL) candidates = MALLOC(sizeof(answer_type) * NUM_K_FOR_BMU);
+    select_candidates_by_sketch_filtering(som, input, pivot, candidates, true_bmu);
+
+    // 実距離によって，上位 NUM_SEED_CANDIDATES 個を選ぶ．
+    select_seed_candidates(som, input, candidates, NUM_K_FOR_BMU, NUM_SEED_CANDIDATES);
+    bmu_result_t bmu, second_bmu;
+    bmu = refine_seeds(som, input, candidates, NUM_SEED_CANDIDATES, &second_bmu);
+    int bmu_x = bmu.grid.x, bmu_y = bmu.grid.y;
+    distance_t min_dist = bmu.qe;
+    #ifdef MEASURE_TE
+    int second_x = second_bmu.grid.x, second_y = second_bmu.grid.y;
+    #endif
 
     #ifdef ENABLE_STATS
         #ifdef REPORT_ANN_BMU
-            first = 0;
+//        printf("true = (%d, %d), found = (%d, %d) \n", true_bmu.grid.x, true_bmu.grid.y, bmu_x, bmu_y); getchar();
             if((bmu_x == true_bmu.grid.x) && (bmu_y == true_bmu.grid.y)) {
                 STATS_RECORD.true_bmu_correctly_selected++;
             }
@@ -1374,31 +1696,9 @@ fst=0;
         STATS_RECORD.sum_qe += sqrt(min_dist);
         STATS_RECORD.sum2_qe += sqrt(min_dist) * sqrt(min_dist);
         #ifdef MEASURE_TE
-            // secondが有効なときのみ 
-/*
             if (second_x >= 0) {
-                int dx = abs(bmu_x - second_x);
-                dx = dx < (W - dx) ? dx : (W - dx);
-                int dy = abs(bmu_y - second_y);
-                dy = dy < (H - dy) ? dy : (H - dy);
-                int grid_dist = dx + dy;   // トーラスL1距離
-                // ---- 統計更新 ---- 
-                STATS_RECORD.te_total++;
-                STATS_RECORD.te_dist_sum += grid_dist;
-                if (grid_dist > STATS_RECORD.te_dist_max)
-                    STATS_RECORD.te_dist_max = grid_dist;
-                if (grid_dist <= MAX_TE_DIST)
-                    STATS_RECORD.te_dist_hist[grid_dist]++;
-                else
-                    STATS_RECORD.te_dist_overflow++;
-                // 従来のTE判定（4近傍）
-                if (grid_dist != 1)
-                    STATS_RECORD.te_errors++;
-            }
-*/
-            if (second_x >= 0) {
-                int dx = abs(bmu_x - second_x); dx = dx < (W - dx) ? dx : (W - dx);
-                int dy = abs(bmu_y - second_y); dy = dy < (H - dy) ? dy : (H - dy);
+                int dx = abs(bmu_x - second_x); dx = dx < (som->grid_x - dx) ? dx : (som->grid_x - dx);
+                int dy = abs(bmu_y - second_y); dy = dy < (som->grid_y - dy) ? dy : (som->grid_y - dy);
                 int grid_dist = dx + dy;
 
                 STATS_RECORD.te_total++;
@@ -1407,10 +1707,6 @@ fst=0;
                 if(grid_dist <= MAX_TE_DIST) STATS_RECORD.te_dist_hist[grid_dist]++;
                 else STATS_RECORD.te_dist_overflow++;
                 if(grid_dist != 1) STATS_RECORD.te_errors++;
-//                if(grid_dist == 0) {
-//                    fprintf(stderr, "grid_dist = 0: (bmu_x, bmu_y) = (%d, %d), (second_x, second_y) = (%d, %d)\n", bmu_x, bmu_y, second_x, second_y);
-//                    getchar();
-//                }
             }
         #endif
     #endif
@@ -1419,12 +1715,44 @@ fst=0;
 }
 
 #endif
+
+// #define NORMALIZE_UNIT_WEIGHTS
+
+#ifdef NORMALIZE_UNIT_WEIGHTS
+// ユニットの重みベクトルの大きさ（の2乗）
+static inline double unit_weight_norm(const vec_t v) {
+    double s = 0;
+    for(int i = 0; i < FTR_DIM; i++) { s += (double)v[i] * (double)v[i]; }
+    return sqrt(s);
+}
+
+// v の大きさを before（元の大きさの2乗） に合わせる
+static inline void normalize_unit_weight(vec_t v, double before) {
+    double after = unit_weight_norm(v);
+    double ratio = before / after;
+    for(int i = 0; i < FTR_DIM; i++) { v[i] = ratio * v[i]; }
+}
+#endif
+
 // --- SOM のサイズ変更 grid_ = 2 * grid_ - 1 
 void expand_som(som_t *som) {
     const int H = som->grid_y;
     const int W = som->grid_x;
     
     som_t *expanded_som = new_som(2 * W - 1, 2 * H - 1);
+
+    #ifdef NORMALIZE_UNIT_WEIGHTS
+    double sum_norm = 0;
+    int num_units = 0;
+    for(int y = 0; y < H; y++) {
+        for(int x = 0; x < W; x++) {
+            sum_norm += unit_weight_norm(WEIGHT_OF(som, y, x));
+            num_units++;
+        }
+    }
+    double before = sum_norm / num_units;
+    fprintf(stderr, "At expand, before = %.1lf\n", before);
+    #endif
 
     for(int y = H - 1; y >= 0; y--) {
         for(int x = W - 1; x >= 0; x--) {
@@ -1474,6 +1802,14 @@ void expand_som(som_t *som) {
     som->sketch = NULL;
     som->grid_x = expanded_som->grid_x;
     som->grid_y = expanded_som->grid_y;
+
+    #ifdef NORMALIZE_UNIT_WEIGHTS
+    for(int y = 0; y < som->grid_y; y++) {
+        for(int x = 0; x < som->grid_x; x++) {
+            normalize_unit_weight(WEIGHT_OF(som, y, x), 500);
+        }
+    }
+    #endif
     FREE(expanded_som, sizeof(som_t));
 }
 
@@ -1489,24 +1825,6 @@ static inline int torus_dist_1d(int a, int b, int size)
     return (d < size - d) ? d : (size - d);
 }
 
-// #define NORMALIZE_UNIT_WEIGHTS
-/*
-#ifdef NORMALIZE_UNIT_WEIGHTS
-// ユニットの重みベクトルの大きさ（の2乗）
-static inline double unit_weight_norm(const vec_t v) {
-    double s = 0;
-    for(int i = 0; i < FTR_DIM; i++) { s += (double)v[i] * (double)v[i]; }
-    return s;
-}
-
-// v の大きさを before（元の大きさの2乗） に合わせる
-static inline void normalize_unit_weight(vec_t v, double before) {
-    double after = unit_weight_norm(v);
-    double ratio = sqrt(before / after);
-    for(int i = 0; i < FTR_DIM; i++) { v[i] = ratio * v[i]; }
-}
-#endif
-*/
 void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double eta, double sigma, pivot_type *pivot)
 {
 //  int radius = (int)(3.0 * sigma); // ガウスほぼ収束範囲
@@ -1540,31 +1858,17 @@ void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double et
 
             if (effect < 1e-6) continue;
 
-            #ifdef NORMALIZE_UNIT_WEIGHTS
-            // 高次元近似スケーリング
-            // w_new = w + effect*(x - w) の後の長さをほぼ TARGET_NORM （もともとのデータセットが単位ベクトルを定数倍して量子化したものなのでその大きさ）に保つ
-            // 理論式: ||w_new|| ≈ ||w||, scale = 1 / sqrt(1 + effect*(effect-2))
-            // double scale = 1.0 / sqrt(1.0 + effect * (effect - 2.0));
-            double scale = 1.0 / sqrt((1-effect)*(1-effect) + effect*effect); // cosθ ≈ 0
-            #endif
             // SOM ユニットの重み w を更新する．入力 input に少しだけ（度合は effect）近付ける．
             // w := w + effect * (input - w);
+            #ifdef NORMALIZE_UNIT_WEIGHTS
+            double before = unit_weight_norm(WEIGHT_OF(som, y, x));
+            #endif
             for (int i = 0; i < FTR_DIM; i++) {
-                #ifdef NORMALIZE_UNIT_WEIGHTS
-                    WEIGHT_OF(som, y, x)[i] += effect * (input[i] - WEIGHT_OF(som, y, x)[i]) * scale;
-                #else
-                    WEIGHT_OF(som, y, x)[i] += effect * (input[i] - WEIGHT_OF(som, y, x)[i]);
-                #endif
-/*
-                #ifdef NORMALIZE_UNIT_WEIGHTS
-                double before = unit_weight_norm(WEIGHT_OF(som, y, x));
-                #endif
                 WEIGHT_OF(som, y, x)[i] += effect * (input[i] - WEIGHT_OF(som, y, x)[i]);
-                #ifdef NORMALIZE_UNIT_WEIGHTS
-                normalize_unit_weight(WEIGHT_OF(som, y, x), before);
-                #endif
-*/
             }
+            #ifdef NORMALIZE_UNIT_WEIGHTS
+            normalize_unit_weight(WEIGHT_OF(som, y, x), before);
+            #endif
             if(pivot != NULL) {
                 // スケッチを更新する．（weightの変化が微小で，uint8 の重みとして変化していないかもしれないが，さほどコストは大きくないので，更新?）
                 #if SOM_DATA_TYPE == DATA_DOUBLE
@@ -1710,6 +2014,7 @@ void som_train(
     #ifdef ENABLE_STATS
     const int H = som->grid_y;
     reset_stats(schedule, W, H);
+    int before = STATS_RECORD.enable_distance_computation_count;
     STATS_RECORD.enable_distance_computation_count = 1;
     #endif
 
@@ -1725,6 +2030,7 @@ void som_train(
     for (int e = 0; e < epochs; e++) {
         double eta = exp_decay(eta0, e, epochs); // 学習率減衰
         double sigma = exp_decay(sigma0, e, epochs_effective); // 近傍幅減衰
+        fprintf(stderr, "e = %8d of %8d epochs\r", e, epochs);
         // ここで num_inputs 個の入力を学習させる．データはすべて合成データを使用．
         for (int sample_idx = 0; sample_idx < num_inputs; sample_idx++) {
             struct_ftr_id *synthetic_ftr_id = get_next_mixed_data(work);
@@ -1774,7 +2080,9 @@ void som_train(
     #ifdef ENABLE_STATS
     STATS_RECORD.cost_bmu = cost_bmu;
     STATS_RECORD.cost_update = cost_update;
+    STATS_RECORD.enable_distance_computation_count = before;
     #endif
+
 /*
     #ifdef REPORT_ANN_BMU
     if(stage >= switch_ANN_at) {
@@ -2027,7 +2335,7 @@ void map_data_batch_using_graycode_sort(som_t *som, work_for_mixing_data *work, 
     FREE(label,sizeof(int)*BATCH_SIZE);
 }
 */
-// /*
+/*
 // som に入力データをバッチ形式でマップする．
 // フィルタリングは，スケッチを Graycode 順にソートしたものを用いるヒルベルト森（風）の手法を用いる．
 // som: SOM（ユニットの ケッチは前もって求めておくこと）
@@ -2427,8 +2735,702 @@ void map_data_batch_using_graycode_sort(som_t *som, work_for_mixing_data *work, 
     #endif
 
 }
-// */
+*/
+// som にデータセットをバッチ形式でマップする．
+// フィルタリングは，スケッチを Graycode 順にソートしたものを用いるヒルベルト森（風）の手法を用いる．
+// som: SOM（ユニットの ケッチは前もって求めておくこと）
+// ds: 入力データセット
+// pivot: ここでは，入力のスケッチを求めてGraycodeソートを用いるので，必須
+// bmu_idx (出力): データのbmuのidx（グリッド位置idx）の配列
+void map_dataset(som_t *som, struct_dataset *ds, pivot_type *pivot, int bmu_idx[]) {
+    int num_input = ds->num_data;
+    if(pivot == NULL) { fprintf(stderr, "map_dataset requires pivot."); exit(1); }
+    if(som->sketch == NULL) { fprintf(stderr, "map_dataset requires sketches of SOM units."); exit(1); }
+    const int H = som->grid_y, W = som->grid_x;
+    static int fc = 1;
+    if(fc) { fprintf(stderr, "map_dataset: batch size = %d\n", BATCH_SIZE);  fc = 0; }
 
+    struct timespec total_tp1, total_tp2;
+    clock_gettime(CLOCK_METHOD, &total_tp1);
+
+    // フィルタリングで求めた候補から SLIDE-REFINEMENT の種として選択するための kNN_buffer を BATCH_SIZE 個準備する．
+	kNN_buffer **knn = MALLOC(sizeof(kNN_buffer *) * BATCH_SIZE);
+	for(int b = 0; b < BATCH_SIZE; b++) knn[b] = new_kNN_buffer(NUM_SEED_CANDIDATES);
+
+    // ヒルベルト森（風）のフィルタリングで候補を選択するために用いるバッファを BATCH_SIZE 個準備する．
+    #ifndef NUM_SORTS
+    #define NUM_SORTS 20
+    #endif
+    #ifndef NUM_AROUND
+    #define NUM_AROUND 8
+    #endif
+
+    // バッチ内で各入力に対するBMU候補を格納する配列
+    #define CANDIDATES_BUFFER_SIZE (2 * NUM_AROUND * NUM_SORTS)
+    static answer_type *candidates[BATCH_SIZE] = {NULL};
+    if(candidates[0] == NULL) {
+        for(int i = 0; i < BATCH_SIZE; i++) {
+            candidates[i] = MALLOC(sizeof(answer_type) * CANDIDATES_BUFFER_SIZE);
+        }
+    }
+    // batch_bmu_candidates に渡すユニットのスケッチのGraycode用配列を準備
+    int num_units = ((H + GRID_STRIDE_EFFECTIVE - 1) / GRID_STRIDE_EFFECTIVE) * ((W + GRID_STRIDE_EFFECTIVE - 1) / GRID_STRIDE_EFFECTIVE) ;
+    graycode_with_id_t *graycode_of_units = MALLOC(sizeof(graycode_with_id_t) * num_units);
+    int chk_num_units = 0;
+    for(int y = 0; y < H; y += GRID_STRIDE_EFFECTIVE) {
+        for(int x = 0; x < W; x += GRID_STRIDE_EFFECTIVE) {
+            int id = IDX_OF_Y_X(W, y, x);
+            graycode_of_units[chk_num_units++] = (graycode_with_id_t){ .code = som->sketch[id], .id = id, .is_unit = 1 };
+        }
+    }
+    if(chk_num_units != num_units) { fprintf(stderr, "chk_num_units (%d) != num_units (%d)\n", chk_num_units, num_units); exit(1); }
+    // batch_bmu_candidates で用いる入力スケッチのGraycode用配列を準備（内容は，バッチ処理内で設定する）
+    graycode_with_id_t *graycode_of_inputs = MALLOC(sizeof(graycode_with_id_t) * BATCH_SIZE);
+    for(int i = 0; i < BATCH_SIZE; i++) {
+        graycode_of_inputs[i].is_unit = 0;
+    }
+
+    #if defined(_OPENMP) && NUM_THREADS > 1
+    int nt = NUM_THREADS;
+    #else
+    int nt = 1;
+    #endif
+
+    // バッチ処理内でそれぞれの入力に対する bmu を準備する．
+    bmu_result_t *bmu = MALLOC(sizeof(bmu_result_t) * BATCH_SIZE);
+
+    static visited_t **vtbl_pool = NULL;
+    static int tbl_size = 0;
+    if(vtbl_pool == NULL) {
+        vtbl_pool = MALLOC(sizeof(visited_t *) * nt); 
+        for(int t = 0; t < nt; t++) {
+            vtbl_pool[t] = new_visited_table(H * W);
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+        tbl_size = H * W;
+    } else if(H * W > tbl_size) {
+        for(int t = 0; t < nt; t++) {
+            free_visited_table(vtbl_pool[t]);
+            vtbl_pool[t] = new_visited_table(H * W);
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+        tbl_size = H * W;
+    } else {
+        for(int t = 0; t < nt; t++) {
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+    }
+    struct timespec tp1, tp2, tp3, tp4;
+
+    double cost_pre_selection = 0;
+    double cost_semi_final = 0;
+    double cost_final = 0;
+    double local_cost_pre_selection[nt], local_cost_semi_final[nt], local_cost_final[nt];
+    for(int t = 0; t < nt; t++) local_cost_pre_selection[t] = local_cost_semi_final[t] = local_cost_final[t] = 0;
+    double cost_filtering = 0;
+    double cost_preparation_input = 0;
+	// 入力をBATCH_SIZE毎にまとめてSOMにマップする（bmuを選択する）
+	int done = 0; // Mapが完了した入力数
+	while(done < num_input) {
+		// バッチ用の入力データを準備する．
+        clock_gettime(CLOCK_METHOD, &tp1);
+        clock_gettime(CLOCK_METHOD, &tp3);
+		int batch_size_effective = done + BATCH_SIZE < num_input ? BATCH_SIZE : num_input - done;
+        #if defined(_OPENMP) && NUM_THREADS > 1
+        omp_set_num_threads(NUM_THREADS);
+        #pragma omp parallel for
+        #endif
+		for(int i = 0; i < batch_size_effective; i++) {
+            graycode_of_inputs[i].code = data_to_sketch(ds->ftr_id[done + i].ftr, pivot);
+            graycode_of_inputs[i].id = i;
+		}
+        clock_gettime(CLOCK_METHOD, &tp2);
+        cost_preparation_input += e_time(&tp1, &tp2);
+        // 入力準備完了
+
+		// ヒルベルト森風のフィルタリングで候補を選ぶ．
+        clock_gettime(CLOCK_METHOD, &tp1);
+        batch_bmu_candidates(graycode_of_units, num_units, graycode_of_inputs, batch_size_effective, PJT_DIM, NUM_SORTS, candidates);
+        clock_gettime(CLOCK_METHOD, &tp2);
+        #ifdef ENABLE_STATS
+        STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
+        #endif
+        cost_filtering += e_time(&tp1, &tp2);
+		// ヒルベルト森風のフィルタリング完了
+
+        // 各入力について，選ばれた候補を元にBMU選択を行う
+        #if defined(_OPENMP) && NUM_THREADS > 1
+        omp_set_num_threads(NUM_THREADS);
+        #pragma omp parallel for schedule(static)
+        #endif
+		for(int i = 0; i < batch_size_effective; i++) {
+            struct timespec local_tp1, local_tp2;
+
+            // 【Priorityによる事前選択】Pre-Selection
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            #if defined(_OPENMP) && NUM_THREADS > 1
+            int t = omp_get_thread_num();
+            #else
+            int t = 0;
+            #endif
+            visited_t *vtbl = vtbl_pool[t];
+            CLEAR_VISITED(vtbl);
+            // まず，入力に対する候補の重複をチェックしながら，候補のユニットに対する priority を計算する．
+			struct_query_sketch qs;
+			query_type query = { .query_num = done + i, .ftr = ds->ftr_id[done + i].ftr };
+			set_query_sketch(&qs, &query, pivot); // スケッチによる input の priority を計算する準備をする．
+            // 候補の priority を求めて，dist に記入
+            for(int c = 0; c < CANDIDATES_BUFFER_SIZE; c++) {
+                int id = candidates[i][c].data_num;
+                // 無効候補（id < 0）と重複を除去（この後の quick_select_k_answer で除外されるように .dist に最大値を記入）
+                if(id < 0) { candidates[i][c].dist = UINT_MAX; continue; }
+                if(IS_VISITED(vtbl, id)) { candidates[i][c].data_num = -1; candidates[i][c].dist = UINT_MAX; continue; }
+                SET_VISITED(vtbl, id); // 訪問済み
+                dist_type d = priority(som->sketch[id], &qs);
+                candidates[i][c].dist = d;
+            }
+            // 上位 NUM_K_FOR_BMU 個を確定するために quick_select する．
+            quick_select_k_answer(candidates[i], 0, CANDIDATES_BUFFER_SIZE - 1, NUM_K_FOR_BMU);
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_pre_selection[t] += e_time(&local_tp1, &local_tp2);
+            // 【Priorityによる事前選択】Pre-Selection 完了
+
+            // 【準決勝】Semi-Final【Priorityによる事前選択】で候補になったユニットについて，入力との距離を求めて，
+            // それぞれの入力に対して，距離が短いもの NUM_SEED_CANDIDATES 個の候補を選ぶ．（この候補に対して，SLIDE_REFINEMENT により精密化する） 
+            // 【要確認】ここでは，NUM_K_FOR_BMU は，100～1000程度で，NUM_SEED_CANDIDATES は，5～20 程度であるので，kNN_buffer は使わない方が速くなるかもしれない．
+            //          たとえば，候補の配列 candidates をそのまま使用して，dist に記録されている priority をベクトル距離で上書きして，ソートして選択する． 
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            // ここでは，実際の距離で選考するので，上の priority による選考時の訪問情報をクリアする．
+            CLEAR_VISITED(vtbl);
+            // kNN_buffer を空にして準備する．
+            make_empty_kNN_buffer(knn[i]);
+            // 候補になっている入力との距離を調べて，kNN_buffer に push して，上位を選択する．
+            for(int c = 0; c < NUM_K_FOR_BMU; c++) {
+                int id = candidates[i][c].data_num;
+                if(id < 0) continue;
+                SET_VISITED(vtbl, id); // 訪問済み
+                distance_t d = DISTANCE_FOR_SOM(som->weight[id], ds->ftr_id[done + i].ftr, FTR_DIM);
+                answer_type ans = { .data_num = id, .dist = d };
+                push_kNN_buffer(&ans, knn[i]); // マルチスレッドのときは大丈夫？
+            }
+            final_flush_kNN_buffer(knn[i]); // バッファ内を距離順にソートして，余分なものを破棄する．
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_semi_final[t] += e_time(&local_tp1, &local_tp2);
+            // 準決勝完了
+
+            // 【決勝】各入力に対して Semi-Final で選んだ NUM_SEED_CANDIDATES 個の候補に対して，
+            // その周辺 REFINEMENT_STEPS を調べて，最終候補を決定する．
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            CLEAR_VISITED(vtbl);
+            distance_t min_dist = knn[i]->buff[0].dist; // 事前審査で見つけた最小距離
+            int bmu_x = IDX_TO_X(W, knn[i]->buff[0].data_num), bmu_y = IDX_TO_Y(W, knn[i]->buff[0].data_num); // その格子座標
+            for(int v = 0; v < knn[i]->num; v++) {
+                SET_VISITED(vtbl, knn[i]->buff[v].data_num);
+            }
+            for(int c = 0; c < knn[i]->num; c++) {
+                int cx = IDX_TO_X(W, knn[i]->buff[c].data_num);
+                int cy = IDX_TO_Y(W, knn[i]->buff[c].data_num);
+                const int steps = REFINEMENT_STEPS_EFFECTIVE;
+                for(int dy = -steps; dy <= steps; dy++) {
+                    int y = (cy + dy + H) % H; // トーラス対応
+                    for(int dx = -steps; dx <= steps; dx++) {
+                        if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み
+                        int x = (cx + dx + W) % W; // トーラス対応
+                        int idx = IDX_OF_Y_X(W, y, x);
+                        if(IS_VISITED(vtbl, idx)) continue;
+                        SET_VISITED(vtbl, idx);
+                        distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), ds->ftr_id[done + i].ftr, FTR_DIM);
+                        if(d < min_dist) {
+                            min_dist = d; bmu_x = x; bmu_y = y;
+                        } else if(d == min_dist && idx < IDX_OF_Y_X(W, bmu_y, bmu_x)) {
+                            // BMU tie-break は必ず行う
+                            bmu_x = x; bmu_y = y;
+                        }
+                    }
+                }
+            }
+            // 上で求めた最終の候補（bmu_x, bmu_y) の周辺をもう一度だけ精査する
+            int cx = bmu_x;
+            int cy = bmu_y;
+            const int steps = 1;
+            for(int dy = -steps; dy <= steps; dy++) {
+                int y = (cy + dy + H) % H; // トーラス対応
+                for(int dx = -steps; dx <= steps; dx++) {
+                    if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み
+                    int x = (cx + dx + W) % W; // トーラス対応
+                    int idx = IDX_OF_Y_X(W, y, x);
+                    if(IS_VISITED(vtbl, idx)) continue;
+                    SET_VISITED(vtbl, idx);
+                    distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), ds->ftr_id[done + i].ftr, FTR_DIM);
+                    if(d < min_dist) {
+                        min_dist = d; bmu_x = x; bmu_y = y;
+                    } else if(d == min_dist && idx < IDX_OF_Y_X(W, bmu_y, bmu_x)) {
+                        // BMU tie-break は必ず行う
+                        bmu_x = x; bmu_y = y;
+                    }
+                }
+            }
+            bmu[i] = (bmu_result_t) { .grid = {.x = bmu_x, .y = bmu_y}, .qe = min_dist };
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_final[t] += e_time(&local_tp1, &local_tp2);
+            // 決勝完了
+        }
+        clock_gettime(CLOCK_METHOD, &tp4);
+        #ifdef ENABLE_STATS
+        STATS_RECORD.cost_bmu += e_time(&tp3, &tp4);
+        #endif
+        // 以上で，BMU 選択完了
+
+        // マップする．各データのbmu_idxを配列に格納する．
+		for(int i = 0; i < batch_size_effective; i++) {
+            bmu_idx[done + i] = IDX_OF_Y_X(W, bmu[i].grid.y, bmu[i].grid.x);
+		} // END OF バッチ処理
+        done += batch_size_effective;
+    } // END OF 全入力処理
+    clock_gettime(CLOCK_METHOD, &total_tp2);
+
+    cost_pre_selection = local_cost_pre_selection[0];
+    cost_semi_final = local_cost_semi_final[0];
+    cost_final = local_cost_final[0];
+    for(int t = 1; t < nt; t++) {
+        if(cost_pre_selection < local_cost_pre_selection[t]) cost_pre_selection = local_cost_pre_selection[t];;
+        if(cost_semi_final < local_cost_semi_final[t]) cost_semi_final = local_cost_semi_final[t];
+        if(cost_final < local_cost_final[t]) cost_final = local_cost_final[t];
+    }
+    printf("cost: input = %.2lf, filtering = %.2lf, preselection = %.2lf, semi-final = %.2lf, final = %.2lf, total = %.2lf\n", 
+        cost_preparation_input, cost_filtering, cost_pre_selection, cost_semi_final, cost_final, e_time(&total_tp1, &total_tp2));
+	// 後始末
+    // 入力データのバッチ処理用バッファ
+//	FREE(input_vec, sizeof(vec_t) * BATCH_SIZE); 
+
+//    for(int i = 0; i < BATCH_SIZE; i++) {
+//        free_bmu_candidate_buffer(candidates[i]);
+//    }
+
+    // スケッチフィルタリングでtop-kを選択するために用いるバッファ
+	for(int b = 0; b < BATCH_SIZE; b++) free_kNN_buffer(knn[b]);
+    FREE(knn, sizeof(kNN_buffer *) * BATCH_SIZE);
+
+    // バッチ処理内でそれぞれの入力に対する bmu（と true_bmu）．
+    FREE(bmu, sizeof(bmu_result_t) * BATCH_SIZE);
+
+    // batch_bmu_candidates に渡すユニットおよび入力のスケッチのGraycode用配列を準備
+    FREE(graycode_of_units, sizeof(graycode_with_id_t) * num_units);
+    FREE(graycode_of_inputs, sizeof(graycode_with_id_t) * BATCH_SIZE);
+
+}
+
+// som にデータセットをバッチ形式でマップする．
+// データセットのデータはファイルから読み込む．
+// フィルタリングは，スケッチを Graycode 順にソートしたものを用いるヒルベルト森（風）の手法を用いる．
+// som: SOM（ユニットの ケッチは前もって求めておくこと）
+// ds: 入力データセット
+// pivot: ここでは，入力のスケッチを求めてGraycodeソートを用いるので，必須
+// bmu_idx (出力): データのbmuのidx（グリッド位置idx）の配列
+void map_dataset_from_ftr_file(som_t *som, int num_ftr_files, char *dataset_ftr_filename[], pivot_type *pivot, int bmu_idx[]) {
+    fprintf(stderr, "open ftr files at map_dataset_from_ftr_file (filename = %s, num_files = %d)", dataset_ftr_filename[0], num_ftr_files);
+    #if defined(_OPENMP) && NUM_THREADS > 1
+    int nt = NUM_THREADS;
+    #else
+    int nt = 1;
+    #endif
+	struct_multi_ftr *mf = open_multi_ftr(num_ftr_files, dataset_ftr_filename, BATCH_SIZE); // block_size = BATCH_SIZE とする．
+    int num_input = mf->num_data;
+    fprintf(stderr, " OK. num_input = %d, block_size = %d\n", num_input, mf->block_size);
+
+    if(pivot == NULL) { fprintf(stderr, "map_dataset requires pivot."); exit(1); }
+    if(som->sketch == NULL) { fprintf(stderr, "map_dataset requires sketches of SOM units."); exit(1); }
+    const int H = som->grid_y, W = som->grid_x;
+    static int fc = 1;
+    if(fc) { fprintf(stderr, "map_dataset: batch size = %d by %d-thread\n", BATCH_SIZE, nt);  fc = 0; }
+
+    // ブロック読込みのためにデータ番号リストを用意する．
+    int *data_num = MALLOC(sizeof(int) * num_input);
+    for(int i = 0; i < num_input; i++) data_num[i] = i;
+
+    struct timespec total_tp1, total_tp2;
+    clock_gettime(CLOCK_METHOD, &total_tp1);
+
+    // フィルタリングで求めた候補から SLIDE-REFINEMENT の種として選択するための kNN_buffer を batch_size 個準備する．
+	kNN_buffer **knn = MALLOC(sizeof(kNN_buffer *) * BATCH_SIZE);
+	for(int b = 0; b < BATCH_SIZE; b++) knn[b] = new_kNN_buffer(NUM_SEED_CANDIDATES);
+
+    // ヒルベルト森（風）のフィルタリングで候補を選択するために用いるバッファを batch_size 個準備する．
+    #ifndef NUM_SORTS
+    #define NUM_SORTS 20
+    #endif
+    #ifndef NUM_AROUND
+    #define NUM_AROUND 8
+    #endif
+
+    // バッチ内で各入力に対するBMU候補を格納する配列
+    #define CANDIDATES_BUFFER_SIZE (2 * NUM_AROUND * NUM_SORTS)
+    static answer_type *candidates[BATCH_SIZE] = {NULL};
+    if(candidates[0] == NULL) {
+        for(int i = 0; i < BATCH_SIZE; i++) {
+            candidates[i] = MALLOC(sizeof(answer_type) * CANDIDATES_BUFFER_SIZE);
+        }
+    }
+    // batch_bmu_candidates に渡すユニットのスケッチのGraycode用配列を準備
+    int num_units = ((H + GRID_STRIDE_EFFECTIVE - 1) / GRID_STRIDE_EFFECTIVE) * ((W + GRID_STRIDE_EFFECTIVE - 1) / GRID_STRIDE_EFFECTIVE) ;
+    graycode_with_id_t *graycode_of_units = MALLOC(sizeof(graycode_with_id_t) * num_units);
+    int chk_num_units = 0;
+    for(int y = 0; y < H; y += GRID_STRIDE_EFFECTIVE) {
+        for(int x = 0; x < W; x += GRID_STRIDE_EFFECTIVE) {
+            int id = IDX_OF_Y_X(W, y, x);
+            graycode_of_units[chk_num_units++] = (graycode_with_id_t){ .code = som->sketch[id], .id = id, .is_unit = 1 };
+        }
+    }
+    if(chk_num_units != num_units) { fprintf(stderr, "chk_num_units (%d) != num_units (%d)\n", chk_num_units, num_units); exit(1); }
+    // batch_bmu_candidates で用いる入力スケッチのGraycode用配列を準備（内容は，バッチ処理内で設定する）
+    graycode_with_id_t *graycode_of_inputs = MALLOC(sizeof(graycode_with_id_t) * BATCH_SIZE);
+    for(int i = 0; i < BATCH_SIZE; i++) {
+        graycode_of_inputs[i].is_unit = 0;
+    }
+
+    // バッチ処理内でそれぞれの入力に対する bmu を準備する．
+    bmu_result_t *bmu = MALLOC(sizeof(bmu_result_t) * BATCH_SIZE);
+    ftr_element_type **input = MALLOC(sizeof(ftr_element_type *) * BATCH_SIZE);
+
+    static visited_t **vtbl_pool = NULL;
+    static int tbl_size = 0;
+    if(vtbl_pool == NULL) {
+        vtbl_pool = MALLOC(sizeof(visited_t *) * nt); 
+        for(int t = 0; t < nt; t++) {
+            vtbl_pool[t] = new_visited_table(H * W);
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+        tbl_size = H * W;
+    } else if(H * W > tbl_size) {
+        for(int t = 0; t < nt; t++) {
+            free_visited_table(vtbl_pool[t]);
+            vtbl_pool[t] = new_visited_table(H * W);
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+        tbl_size = H * W;
+    } else {
+        for(int t = 0; t < nt; t++) {
+            CLEAR_VISITED(vtbl_pool[t]);
+        }
+    }
+    struct timespec tp1, tp2, tp3, tp4;
+
+    double cost_pre_selection = 0;
+    double cost_semi_final = 0;
+    double cost_final = 0;
+    double local_cost_pre_selection[nt], local_cost_semi_final[nt], local_cost_final[nt];
+    for(int t = 0; t < nt; t++) local_cost_pre_selection[t] = local_cost_semi_final[t] = local_cost_final[t] = 0;
+    double cost_filtering = 0;
+    double cost_preparation_input = 0;
+	// 入力をBATCH_SIZE毎にまとめてSOMにマップする（bmuを選択する）
+	int done = 0; // Mapが完了した入力数
+	while(done < num_input) {
+		// バッチ用の入力データを準備する．
+        clock_gettime(CLOCK_METHOD, &tp1);
+        clock_gettime(CLOCK_METHOD, &tp3);
+		int batch_size_effective = done + BATCH_SIZE < num_input ? BATCH_SIZE : num_input - done;
+
+        // BATCH_SIZE 個の入力を読込む（直列に）
+		for(int i = 0; i < batch_size_effective; i++) {
+            struct_ftr_id *ftr_id = get_next_ftr_id_from_multi_ftr(mf, data_num, done + i, num_input);
+            input[i] = ftr_id->ftr;
+		}
+
+        // 入力のスケッチを求める
+        #if defined(_OPENMP) && NUM_THREADS > 1
+        omp_set_num_threads(NUM_THREADS);
+        #pragma omp parallel for
+        #endif
+		for(int i = 0; i < batch_size_effective; i++) {
+            graycode_of_inputs[i].code = data_to_sketch(input[i], pivot);
+            graycode_of_inputs[i].id = i;
+		}
+        clock_gettime(CLOCK_METHOD, &tp2);
+        cost_preparation_input += e_time(&tp1, &tp2);
+        // 入力準備完了
+
+		// ヒルベルト森風のフィルタリングで候補を選ぶ．
+        clock_gettime(CLOCK_METHOD, &tp1);
+        batch_bmu_candidates(graycode_of_units, num_units, graycode_of_inputs, batch_size_effective, PJT_DIM, NUM_SORTS, candidates);
+        clock_gettime(CLOCK_METHOD, &tp2);
+        #ifdef ENABLE_STATS
+        STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
+        #endif
+        cost_filtering += e_time(&tp1, &tp2);
+		// ヒルベルト森風のフィルタリング完了
+
+        // 各入力について，選ばれた候補を元にBMU選択を行う
+        #if defined(_OPENMP) && NUM_THREADS > 1
+        omp_set_num_threads(NUM_THREADS);
+        #pragma omp parallel for schedule(static)
+        #endif
+		for(int i = 0; i < batch_size_effective; i++) {
+            struct timespec local_tp1, local_tp2;
+
+            // 【Priorityによる事前選択】Pre-Selection
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            #if defined(_OPENMP) && NUM_THREADS > 1
+            int t = omp_get_thread_num();
+            #else
+            int t = 0;
+            #endif
+            visited_t *vtbl = vtbl_pool[t];
+            CLEAR_VISITED(vtbl);
+            // まず，入力に対する候補の重複をチェックしながら，候補のユニットに対する priority を計算する．
+			struct_query_sketch qs;
+			query_type query = { .query_num = done + i, .ftr = input[i] };
+			set_query_sketch(&qs, &query, pivot); // スケッチによる input の priority を計算する準備をする．
+            // 候補の priority を求めて，dist に記入
+            for(int c = 0; c < CANDIDATES_BUFFER_SIZE; c++) {
+                int id = candidates[i][c].data_num;
+                // 無効候補（id < 0）と重複を除去（この後の quick_select_k_answer で除外されるように .dist に最大値を記入）
+                if(id < 0) { candidates[i][c].dist = UINT_MAX; continue; }
+                if(IS_VISITED(vtbl, id)) { candidates[i][c].data_num = -1; candidates[i][c].dist = UINT_MAX; continue; }
+                SET_VISITED(vtbl, id); // 訪問済み
+                dist_type d = priority(som->sketch[id], &qs);
+                candidates[i][c].dist = d;
+            }
+            // 上位 NUM_K_FOR_BMU 個を確定するために quick_select する．
+            quick_select_k_answer(candidates[i], 0, CANDIDATES_BUFFER_SIZE - 1, NUM_K_FOR_BMU);
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_pre_selection[t] += e_time(&local_tp1, &local_tp2);
+            // 【Priorityによる事前選択】Pre-Selection 完了
+
+            // 【準決勝】Semi-Final【Priorityによる事前選択】で候補になったユニットについて，入力との距離を求めて，
+            // それぞれの入力に対して，距離が短いもの NUM_SEED_CANDIDATES 個の候補を選ぶ．（この候補に対して，SLIDE_REFINEMENT により精密化する） 
+            // 【要確認】ここでは，NUM_K_FOR_BMU は，100～1000程度で，NUM_SEED_CANDIDATES は，5～20 程度であるので，kNN_buffer は使わない方が速くなるかもしれない．
+            //          たとえば，候補の配列 candidates をそのまま使用して，dist に記録されている priority をベクトル距離で上書きして，ソートして選択する． 
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            // ここでは，実際の距離で選考するので，上の priority による選考時の訪問情報をクリアする．
+            CLEAR_VISITED(vtbl);
+            // kNN_buffer を空にして準備する．
+            make_empty_kNN_buffer(knn[i]);
+            // 候補になっている入力との距離を調べて，kNN_buffer に push して，上位を選択する．
+            for(int c = 0; c < NUM_K_FOR_BMU; c++) {
+                int id = candidates[i][c].data_num;
+                if(id < 0) continue;
+                SET_VISITED(vtbl, id); // 訪問済み
+                distance_t d = DISTANCE_FOR_SOM(som->weight[id], input[i], FTR_DIM);
+                answer_type ans = { .data_num = id, .dist = d };
+                push_kNN_buffer(&ans, knn[i]); // マルチスレッドのときは大丈夫？
+            }
+            final_flush_kNN_buffer(knn[i]); // バッファ内を距離順にソートして，余分なものを破棄する．
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_semi_final[t] += e_time(&local_tp1, &local_tp2);
+            // 準決勝完了
+
+            // 【決勝】各入力に対して Semi-Final で選んだ NUM_SEED_CANDIDATES 個の候補に対して，
+            // その周辺 REFINEMENT_STEPS を調べて，最終候補を決定する．
+            clock_gettime(CLOCK_METHOD, &local_tp1);
+            CLEAR_VISITED(vtbl);
+            distance_t min_dist = knn[i]->buff[0].dist; // 事前審査で見つけた最小距離
+            int bmu_x = IDX_TO_X(W, knn[i]->buff[0].data_num), bmu_y = IDX_TO_Y(W, knn[i]->buff[0].data_num); // その格子座標
+            for(int v = 0; v < knn[i]->num; v++) {
+                SET_VISITED(vtbl, knn[i]->buff[v].data_num);
+            }
+            for(int c = 0; c < knn[i]->num; c++) {
+                int cx = IDX_TO_X(W, knn[i]->buff[c].data_num);
+                int cy = IDX_TO_Y(W, knn[i]->buff[c].data_num);
+                const int steps = REFINEMENT_STEPS_EFFECTIVE;
+                for(int dy = -steps; dy <= steps; dy++) {
+                    int y = (cy + dy + H) % H; // トーラス対応
+                    for(int dx = -steps; dx <= steps; dx++) {
+                        if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み
+                        int x = (cx + dx + W) % W; // トーラス対応
+                        int idx = IDX_OF_Y_X(W, y, x);
+                        if(IS_VISITED(vtbl, idx)) continue;
+                        SET_VISITED(vtbl, idx);
+                        distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input[i], FTR_DIM);
+                        if(d < min_dist) {
+                            min_dist = d; bmu_x = x; bmu_y = y;
+                        } else if(d == min_dist && idx < IDX_OF_Y_X(W, bmu_y, bmu_x)) {
+                            // BMU tie-break は必ず行う
+                            bmu_x = x; bmu_y = y;
+                        }
+                    }
+                }
+            }
+            // 上で求めた最終の候補（bmu_x, bmu_y) の周辺をもう一度だけ精査する
+            int cx = bmu_x;
+            int cy = bmu_y;
+            const int steps = 1;
+            for(int dy = -steps; dy <= steps; dy++) {
+                int y = (cy + dy + H) % H; // トーラス対応
+                for(int dx = -steps; dx <= steps; dx++) {
+                    if(dy == 0 && dx == 0) continue; // 中心は元の候補なので調査済み
+                    int x = (cx + dx + W) % W; // トーラス対応
+                    int idx = IDX_OF_Y_X(W, y, x);
+                    if(IS_VISITED(vtbl, idx)) continue;
+                    SET_VISITED(vtbl, idx);
+                    distance_t d = DISTANCE_FOR_SOM(WEIGHT_OF(som, y, x), input[i], FTR_DIM);
+                    if(d < min_dist) {
+                        min_dist = d; bmu_x = x; bmu_y = y;
+                    } else if(d == min_dist && idx < IDX_OF_Y_X(W, bmu_y, bmu_x)) {
+                        // BMU tie-break は必ず行う
+                        bmu_x = x; bmu_y = y;
+                    }
+                }
+            }
+            bmu[i] = (bmu_result_t) { .grid = {.x = bmu_x, .y = bmu_y}, .qe = min_dist };
+            clock_gettime(CLOCK_METHOD, &local_tp2);
+            local_cost_final[t] += e_time(&local_tp1, &local_tp2);
+            // 決勝完了
+        }
+        clock_gettime(CLOCK_METHOD, &tp4);
+        #ifdef ENABLE_STATS
+        STATS_RECORD.cost_bmu += e_time(&tp3, &tp4);
+        #endif
+        // 以上で，BMU 選択完了
+
+        // マップする．各データのbmu_idxを配列に格納する．
+		for(int i = 0; i < batch_size_effective; i++) {
+            bmu_idx[done + i] = IDX_OF_Y_X(W, bmu[i].grid.y, bmu[i].grid.x);
+		} // END OF バッチ処理
+        done += batch_size_effective;
+        fprintf(stderr, "map done %10d\r", done);
+    } // END OF 全入力処理
+    clock_gettime(CLOCK_METHOD, &total_tp2);
+
+    cost_pre_selection = local_cost_pre_selection[0];
+    cost_semi_final = local_cost_semi_final[0];
+    cost_final = local_cost_final[0];
+    for(int t = 1; t < nt; t++) {
+        if(cost_pre_selection < local_cost_pre_selection[t]) cost_pre_selection = local_cost_pre_selection[t];;
+        if(cost_semi_final < local_cost_semi_final[t]) cost_semi_final = local_cost_semi_final[t];
+        if(cost_final < local_cost_final[t]) cost_final = local_cost_final[t];
+    }
+    printf("cost: input = %.2lf, filtering = %.2lf, preselection = %.2lf, semi-final = %.2lf, final = %.2lf, total = %.2lf\n", 
+        cost_preparation_input, cost_filtering, cost_pre_selection, cost_semi_final, cost_final, e_time(&total_tp1, &total_tp2));
+	// 後始末
+    // 入力データのバッチ処理用バッファ
+//	FREE(input_vec, sizeof(vec_t) * BATCH_SIZE); 
+
+//    for(int i = 0; i < BATCH_SIZE; i++) {
+//        free_bmu_candidate_buffer(candidates[i]);
+//    }
+    fflush(stdout);
+    fprintf(stderr, "FREE data_num");
+    FREE(data_num, sizeof(int) * num_input);
+    fprintf(stderr, "DONE\n");
+    fprintf(stderr, "FREE input ... ");
+    FREE(input, sizeof(ftr_element_type *) * BATCH_SIZE);
+    fprintf(stderr, "DONE\n");
+
+    // スケッチフィルタリングでtop-kを選択するために用いるバッファ
+	for(int b = 0; b < BATCH_SIZE; b++) free_kNN_buffer(knn[b]);
+    FREE(knn, sizeof(kNN_buffer *) * BATCH_SIZE);
+
+    // バッチ処理内でそれぞれの入力に対する bmu（と true_bmu）．
+    FREE(bmu, sizeof(bmu_result_t) * BATCH_SIZE);
+
+    // batch_bmu_candidates に渡すユニットおよび入力のスケッチのGraycode用配列を準備
+    FREE(graycode_of_units, sizeof(graycode_with_id_t) * num_units);
+    FREE(graycode_of_inputs, sizeof(graycode_with_id_t) * BATCH_SIZE);
+
+    fprintf(stderr, "return map_dataset_from_ftr_file DONE!\n");
+
+}
+
+// データセットの Sketch を求める．
+// データセットのデータはファイルから読み込む．
+// pivot: 
+// sketch (出力): データのsketchの配列．呼び出し元で割り当てておくこと
+void make_sketch_of_dataset(struct_multi_ftr *mf, pivot_type *pivot, sketch_type sketch[]) {
+    #if defined(_OPENMP) && NUM_THREADS > 1
+    int nt = NUM_THREADS;
+    #else
+    int nt = 1;
+    #endif
+    int num_data = mf->num_data;
+    int block_size = mf->block_size;
+    fprintf(stderr, "make sketch of dataset: num_input = %d, block_size = %d\n", num_data, block_size);
+
+    // ブロック読込みのためにデータ番号リストを用意する．
+    int *data_num = MALLOC(sizeof(int) * num_data);
+    for(int i = 0; i < num_data; i++) data_num[i] = i;
+    ftr_element_type **input = MALLOC(sizeof(ftr_element_type *) * block_size);
+
+    struct timespec tp1, tp2;
+
+	// 入力をBATCH_SIZE毎にまとめてSOMにマップする（bmuを選択する）
+    clock_gettime(CLOCK_METHOD, &tp1);
+	int done = 0; // Mapが完了した入力数
+	while(done < num_data) {
+        // BATCH_SIZE 個の入力を読込む（直列に）
+		int batch_size_effective = done + block_size < num_data ? block_size : num_data - done;
+		for(int i = 0; i < batch_size_effective; i++) {
+            struct_ftr_id *ftr_id = get_next_ftr_id_from_multi_ftr(mf, data_num, done + i, num_data);
+            input[i] = ftr_id->ftr;
+		}
+        // 入力のスケッチを求める
+        #if defined(_OPENMP) && NUM_THREADS > 1
+        omp_set_num_threads(NUM_THREADS);
+        #pragma omp parallel for
+        #endif
+        for(int i = 0; i < batch_size_effective; i++) {
+            sketch[done + i] = data_to_sketch(input[i], pivot);
+        }
+        // 入力準備完了
+        done += batch_size_effective;
+        fprintf(stderr, "map done %10d\r", done);
+    } // END OF 全入力処理
+    clock_gettime(CLOCK_METHOD, &tp2);
+    double cost = e_time(&tp1, &tp2);
+
+    // 後始末
+    FREE(data_num, sizeof(int) * num_data);
+    FREE(input, sizeof(ftr_element_type *) * block_size);
+    fprintf(stderr, "make_sketch_of_dataset done. cost = %.2lf\n", cost);
+
+}
+
+void save_sketch(char *filename, sketch_type sketch[], int num_data) {
+    FILE *fp = fopen(filename, "wb");
+    if (!fp) { fprintf(stderr, "cannot open %s\n", filename); exit(1); }
+    if (fwrite(&num_data, sizeof(int), 1, fp) != 1) { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+    int sketch_size = sizeof(sketch_type);
+    if (fwrite(&sketch_size, sizeof(int), 1, fp) != 1) { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+    if (fwrite(sketch, sizeof(sketch_type), num_data, fp) != (size_t)num_data)  { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+
+    fclose(fp);
+}
+
+// 互換性チェック付き読み込み（エラー時は，全体を終了（exit(1)））
+void load_sketch(char *filename, sketch_type sketch[], int expected_num_data) {
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) { fprintf(stderr, "cannot open %s\n", filename); exit(1); }
+
+    int file_num_data, file_sketch_size;
+
+    if (fread(&file_num_data, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+    if (fread(&file_sketch_size, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+
+    // 互換性チェック
+    if (file_num_data != expected_num_data || file_sketch_size != sizeof(sketch_type)) {
+        fclose(fp);
+        fprintf(stderr, "Error: sketch file incompatible (file: number of data = %d, sketch size =%d, expected: number of data = %d, sketch size =%d)\n",
+                file_num_data, file_sketch_size, expected_num_data, (int)sizeof(sketch_type));
+        exit(1); 
+    }
+
+    // メモリ確保は呼び出し元で行うこと
+    if (fread(sketch, sizeof(sketch_type), file_num_data, fp) != (size_t)file_num_data) {
+        fclose(fp); 
+        fprintf(stderr, "cannot fread bmu_idx_sorted (%s)\n", filename);
+        exit(1); 
+    }
+    fclose(fp);
+}
+
+/*
 // som に入力データをバッチ形式でマップする．
 // som: SOM
 // work: 入力を受け取るための作業域（合成データを作る）
@@ -2440,7 +3442,7 @@ void map_data_batch(som_t *som, work_for_mixing_data *work, int num_input, pivot
     if(fc) { fprintf(stderr, "batch size = %d\n", BATCH_SIZE); fc = 0; }
 
     // 入力データのバッチ処理用バッファ
-	vec_t *input = MALLOC(sizeof(vec_t) * BATCH_SIZE); 
+	ftr_element_type **input = MALLOC(sizeof(ftr_element_type *) * BATCH_SIZE); 
 
     // スケッチフィルタリングでtop-kを選択するために用いるバッファを BATCH_SIZE 個準備する．
 	kNN_buffer **knn = MALLOC(sizeof(kNN_buffer *) * BATCH_SIZE);
@@ -2653,14 +3655,18 @@ void map_data_batch(som_t *som, work_for_mixing_data *work, int num_input, pivot
         }
         // 以上で，BMU 選択完了
         clock_gettime(CLOCK_METHOD, &tp2);
+        #ifdef ENABLE_STATS
         STATS_RECORD.cost_bmu += e_time(&tp1, &tp2);
+        #endif
 
         // マップする．選ばれたユニットの selected や label などを更新する．
         // bmu の info（BMU に選ばれた回数やQE）を記録
 		for(int i = 0; i < batch_size_effective; i++) {
             int bmu_idx = IDX_OF_Y_X(W, bmu[i].grid.y, bmu[i].grid.x);
             som->info[bmu_idx].selected++;
+            #ifdef ENABLE_STATS
             if(som->info[bmu_idx].selected == 1) STATS_RECORD.num_live_units++;
+            #endif
             som->info[bmu_idx].sum2_qe += bmu[i].qe;
             som->info[bmu_idx].sum_qe += sqrt(bmu[i].qe);
             #ifdef MNIST
@@ -2720,7 +3726,7 @@ void map_data_batch(som_t *som, work_for_mixing_data *work, int num_input, pivot
 	// フィルタリングで入力のBMU候補となったものをユニットごとにまとめるリスト
     FREE(in_list, sizeof(in_list_t) * H * W);
 }
-
+*/
 #endif
 
 // ラベルマップをPPMにして保存する
@@ -3765,3 +4771,91 @@ void radix_sort_graycode(graycode_with_id_t arr[], int n) {
     free(tmp);
 }
 #endif
+
+// bmu_idx			元のBMUインデックス配列（長さ num_data）
+// num_data			データ数
+// num_units		SOMユニット数（例: 257*257）
+// bmu_idx_sorted	出力: 昇順に並んだBMUインデックス配列（長さ num_data）
+// bkt 				出力: 各ユニットの先頭位置（長さ num_units + 1）
+void build_bmu_bkt(const int *bmu_idx, int num_data, int num_units, int *bmu_idx_sorted, int *bkt)
+{
+    // 1. 各ユニットのデータ数をカウント
+    int *count = (int*)calloc(num_units, sizeof(int));
+    for (int i = 0; i < num_data; i++) {
+        count[bmu_idx[i]]++;
+    }
+
+    // 2. バケットの先頭位置を計算
+    bkt[0] = 0;
+    for (int i = 1; i <= num_units; i++) {
+        bkt[i] = bkt[i-1] + count[i-1];
+    }
+
+    // 3. バケットごとの次の挿入位置をコピー
+    int *pos = (int*)malloc(num_units * sizeof(int));
+    memcpy(pos, bkt, num_units * sizeof(int));
+
+    // 4. BMUを昇順にソートして bmu_idx_sorted に配置
+    for (int i = 0; i < num_data; i++) {
+        int u = bmu_idx[i];
+        bmu_idx_sorted[pos[u]++] = i;
+    }
+
+    free(count);
+    free(pos);
+}
+
+// バケット表をファイルに保存
+void save_bmu_bkt(const char *filename, int num_data, int num_units, const int *bmu_idx_sorted, const int *bkt) {
+    FILE *fp = fopen(filename, "wb");
+    if (!fp) { fprintf(stderr, "cannot open %s\n", filename); exit(1); }
+
+    if (fwrite(&num_data, sizeof(int), 1, fp) != 1) { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+    if (fwrite(&num_units, sizeof(int), 1, fp) != 1) { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+    if (fwrite(bmu_idx_sorted, sizeof(int), num_data, fp) != (size_t)num_data)  { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+    if (fwrite(bkt, sizeof(int), num_units + 1, fp) != (size_t)(num_units + 1))  { fclose(fp); fprintf(stderr, "fwrite error %s\n", filename); exit(1); }
+
+    fclose(fp);
+}
+
+// 互換性チェック付き読み込み（エラー時は，全体を終了（exit(1)））
+void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_units, int *bmu_idx_sorted, int *bkt) {
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) { fprintf(stderr, "cannot open %s\n", filename); exit(1); }
+
+    int file_num_data, file_num_units;
+
+    if (fread(&file_num_data, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+    if (fread(&file_num_units, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+
+    // 互換性チェック
+    if (file_num_data != expected_num_data || file_num_units != expected_num_units) {
+        fclose(fp);
+        fprintf(stderr, "Error: BMU map incompatible (file: %d units=%d, expected: %d units=%d)\n",
+                file_num_data, file_num_units, expected_num_data, expected_num_units);
+        exit(1); 
+    }
+
+    // メモリ確保は呼び出し元で行うこと
+    if (fread(bmu_idx_sorted, sizeof(int), file_num_data, fp) != (size_t)file_num_data) {
+        fclose(fp); 
+        fprintf(stderr, "cannot fread bmu_idx_sorted (%s)\n", filename);
+        exit(1); 
+    }
+
+    if (fread(bkt, sizeof(int), file_num_units + 1, fp) != (size_t)(file_num_units + 1)) {
+        fclose(fp); 
+        fprintf(stderr, "cannot fread bkt (%s)\n", filename);
+        exit(1); 
+    }
+
+    fclose(fp);
+}

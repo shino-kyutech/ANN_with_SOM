@@ -853,7 +853,7 @@ void enq_c2_n_after_deq(QUE_c2 *qe, struct_que_c2_n *que)
 
 // 質問 query (質問番号，ftr) のための構造体（スケッチなどを準備する
 // 正解（最近傍）に関するメンバ(answerとanswer_sketch)の設定は行わない
-void set_query_sketch(struct_query_sketch *qs, query_type *query, pivot_type *pivot)
+void set_query_sketch(struct_query_sketch *qs, query_type *query, const pivot_type *pivot)
 {
 	qs->query = *query;
 	#if defined(NARROW_SKETCH)
@@ -6966,7 +6966,7 @@ answer_type_NN *read_correct_answer_NN(char *answer_csv_file, int num_queries)
 	FILE *afp ;
     char buf[100000]={0};
 	int i, q;
-	answer_type_NN *ans = (answer_type_NN *)malloc(sizeof(answer_type_NN) * num_queries);
+	answer_type_NN *ans = MALLOC(sizeof(answer_type_NN) * num_queries);
 	
 	afp=fopen(answer_csv_file,"r");
 	if(afp == NULL){
@@ -7013,6 +7013,11 @@ answer_type_NN *read_correct_answer_NN(char *answer_csv_file, int num_queries)
     
 	return ans;
 }
+
+void free_correct_answer_NN(answer_type_NN *ans, int num_queries) {
+	FREE(ans, sizeof(answer_type_NN) * num_queries);
+}
+
 #endif
 
 void sort_answer(int num, answer_type ans[])
