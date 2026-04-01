@@ -5,13 +5,10 @@
 *.ftr
 *.txt
 *.out
-<<<<<<< HEAD
-=======
 *.csv
 *.ppm
 *.png
 *.som
->>>>>>> 0f8f42c (Update .gitignore to ignore large files)
 !batch
 !batch/*.txt
 !df_parameters_w21_p192_1bit.txt
@@ -25,3 +22,4 @@ result1/
 !script
 !LICENSE
 temp
+~$*.xlsx

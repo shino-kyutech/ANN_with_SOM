@@ -1,3 +1,4 @@
+// v8: 2次フィルタリングでQPSMAPを使用する
 // v7: パラメタ（GRID_STRIDE，REFINEMENT_STEPS，NUM_K_FOR_BMU，NUM_SEED_CANDIDATES，NUM_K_FOR_FINAL_SELECTION）
 //      を入力させて，検索実行する対話型
 //      マクロではなく，引数とするように関数群を見直して，ライブラリを v5 から v6 に変更する．
@@ -50,6 +51,7 @@ BMU_BKT が与えられていれば，読込む（load_bmu_bkt）．
 #include "config.h"
 #include "ftr.h"
 #include "sketch.h"
+#include "smap.h"
 #include "quick.h"
 #include "bit_op.h"
 #include "e_time.h"
@@ -145,12 +147,14 @@ int main(int argc, char *argv[])
     // bmuによるバケット表を作成する
     build_bmu_bkt(bmu_idx, ds_dataset->num_data, H * W, bmu_idx_sorted, bkt);
     fprintf(stderr, "build_bmu_bkt OK\n");
+    // これ以降では，bmu_idx は不要なので，ここでFREEしてよい．
     #endif
 
     // BMU-BKT の統計情報を表示する．
     stats_bmu_bkt(num_data, H * W, bkt);
 
     // BMU-BKT のバケットの重心を求める．空のときは，SOMの重みベクトルにする．
+    #ifdef USE_CENTER_BKT
     ftr_element_type **center = MALLOC(sizeof(ftr_element_type *) * H * W);
     for(int idx = 0; idx < H * W; idx++) {
         center[idx] = MALLOC(sizeof(ftr_element_type) * FTR_DIM);
@@ -178,6 +182,35 @@ int main(int argc, char *argv[])
         double ratio = 500 / sqrt(norm);
         for(int m = 0; m < FTR_DIM; m++) { center[idx][m] = lrint(ratio * sum[m]); }
     }
+    #endif
+
+    #ifdef SMAP_PIVOT_FILE
+    // 2次フィルタリングで sketch ではなく，qpsmap を使用する
+
+    // QPSMAPのピボット読込み
+    char *smap_pivot_file = SMAP_PIVOT_FILE;
+    smap_pivot_type *smap_pivot = new_smap_pivot(PQBP);
+    read_smap_pivot(smap_pivot_file, smap_pivot);
+
+    // 保存された qpsmap を読込む．
+    tiny_int (*packed_qpsmap_data)[PACKED_QPSMAP_SIZE]; // 圧縮形式の量子化射影像はデータのみ．質問は量子化していない射影像だけを使用する．
+    packed_qpsmap_data = MALLOC(sizeof(tiny_int) * PACKED_QPSMAP_SIZE * num_data);
+	fprintf(stderr, "malloc packed quantized images of data OK.\n");
+	use_system("VmSize");
+    char *qpsmap_file = QPSMAP_FILE;
+    qpsmap_header qpsmap_hd;
+    FILE *fp_qpsmap = fopen(qpsmap_file, "r");
+    if(!fp_qpsmap) {
+        fprintf(stderr, "cannot open qpsmap file = %s\n", qpsmap_file);
+        return -1;
+    }
+    double offset[SMAP_DIM], slice[SMAP_DIM]; // 2nd filtering で用いる qpsmap のためのパラメタ
+    if(!read_qpsmap(&qpsmap_hd, offset, slice, (tiny_int *)packed_qpsmap_data, num_data, fp_qpsmap)) {
+        return -1;
+    }
+	fprintf(stderr, "read qpsmap (packed quantized images) of data OK.\n");
+    fclose(fp_qpsmap);
+    #endif
 
     // 質問とその正解情報を準備する．
     int num_queries;
@@ -239,7 +272,7 @@ int main(int argc, char *argv[])
     	int pn = 0;	// 入力完了したパラメタ数
     	while(pn < num_prm) {
 	    	FILE *fp = fp_stack[fp_stack_top];
-    		if(fp == stdin) fprintf(stderr, "%s = ", prompt[pn]);
+    		if(fp == stdin) fprintf(stderr, "%s (default = %d) = ", prompt[pn], *(p_prm[pn]));
     		cmdline = fgets(line, 900, fp);
     		if(fp != stdin) fprintf(stderr, "line = %s\n", line); // ファイルからの入力をエコーバック
 	        if(cmdline == NULL) {				// EOF 
@@ -270,7 +303,6 @@ int main(int argc, char *argv[])
                     fprintf(stderr, "invalid input\n");
                     continue;
                 }
-    	        *(p_prm[pn]) = (int)val;
                 if(val < 0) {				// 負の値が来たら終了
                     if(pn > 0) { pn = 0; continue; }
                     if(fp_stack_top == 0) break;	// トップレベルなら終了（この後どうするかに注意）
@@ -279,6 +311,7 @@ int main(int argc, char *argv[])
                     pn = 0; 						// 最初のパラメタからやり直す
                     continue;
                 }
+    	        *(p_prm[pn]) = (int)val;
             } 
 	        if(fp == stdin) fprintf(stderr, "%s = %d\n", prompt[pn], *(p_prm[pn]));
             pn++;
@@ -311,6 +344,22 @@ int main(int argc, char *argv[])
         #endif
         kNN_buffer *knn = new_kNN_buffer(num_candidates_before_final_selection);
 
+        #ifdef SMAP_PIVOT_FILE
+        smap_element_type q_smap[SMAP_DIM]; // 質問のSMAP射影像 q_smap （質問ごとに射影像を作成する．∵検索コストに含める必要がある）
+        unsigned int table[SMAP_DIM][1 << QUANTIZE_BIT];  // 非圧縮表現のデータの射影距離計算のための表．
+        #ifdef QUANTIZE_MIXED_MOD3
+            #ifdef USE_PACKED_6BIT
+            unsigned int table_for_packed[44][64]; // 圧縮形式のqpsmapと質問の射影距離のための表関数
+            #else
+            unsigned int table_for_packed[(SMAP_DIM + 2) / 3][256]; // 圧縮形式のqpsmapと質問の射影距離のための表関数
+            #endif
+        #elif defined(USE_PACKED_3BIT) || defined(USE_PACKED_6BIT)
+            unsigned int table_for_packed[(SMAP_DIM * QUANTIZE_BIT + QUANTIZE_BIT * TABLE_UNIT - 1)/ (QUANTIZE_BIT * TABLE_UNIT)][1 << QUANTIZE_BIT * TABLE_UNIT]; // 圧縮形式のqpsmapと質問の射影距離のための表関数
+        #else
+            unsigned int table_for_packed[SMAP_DIM * QUANTIZE_BIT / 8][256]; // 圧縮形式のqpsmapと質問の射影距離のための表関数
+        #endif
+        #endif
+
         struct timespec tp1, tp2;
         clock_gettime(CLOCK_METHOD, &tp1);
         int recall = 0;
@@ -321,21 +370,33 @@ int main(int argc, char *argv[])
         for(int q = 0; q < num_queries; q++) {
             ftr_element_type *qr_ftr = ds_query->ftr_id[q].ftr; // 質問データ
             bmu_result_t dummy = { (grid_t){.x = -1, .y = -1}, .qe = UINT_MAX }; // ここでは，正答率は調べない．（ただし，map_dataset で調べている場合は，注意が必要かも）
-//            #ifdef SKETCH_FILTERING_BEFORE_FINAL_SELECTION
-            struct_query_sketch qs;
-            static query_type query = {.query_num = 0, .ftr = NULL};
-            query.query_num++;
-            query.ftr = qr_ftr;
-            set_query_sketch(&qs, &query, pivot);
-//            #endif
+            #ifndef SMAP_PIVOT_FILE
+                struct_query_sketch qs;
+                static query_type query = {.query_num = 0, .ftr = NULL};
+                query.query_num++;
+                query.ftr = qr_ftr;
+                set_query_sketch(&qs, &query, pivot);
+            #else
+				// 質問毎に非対称距離計算のための準備をしておく．
+				// 2nd filtering のためのデータの圧縮形式の qpsmap との射影距離を計算するための表関数 table_for_packed を作る．
+                psmap(q_smap, qr_ftr, smap_pivot); // 質問（ftr）の smap 射影像 q_smap を求める．
+                make_table_for_query_p(q_smap, table, offset, slice, 0.1 * SCORE_P_2ND); // 射影像を用いて，射影距離計算の表 table を作成する．
+                make_table_for_packed_data(table, table_for_packed, offset, slice); // 圧縮表現データのための表 table_for_packed を作成する．
+                
+                // 非対称距離の計算は，次のように行う．
+                // dist_type p_dist = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[j]);
+            #endif
+
 
             // スケッチフィルタリングで num_candidates_by_sketch_filtering 個の候補ユニットを求める．
             select_candidates_by_sketch_filtering(som, qr_ftr, pivot, grid_stride_at_sketch_filtering, num_candidates_by_sketch_filtering, candidates, refinement_steps, dummy);
 
             // 上で選んだ num_candidates_by_sketch_filtering 個の候補ユニットから，実距離によって上位 num_seed_candidates 個のユニットを選ぶ．
             // 【検討事項】ここでの選択に，ユニットの重みベクトルとの距離ではなく，バケット内のデータの重心（大きさは正規化）との距離にしてみてはどうか？
+            // 【検討結果】かえって悪くなるみたい．
+            #ifndef USE_CENTER_BKT
             select_seed_candidates(som, qr_ftr, candidates, num_candidates_by_sketch_filtering, num_seed_candidates);
-/*
+            #else
             for(int i = 0; i < num_candidates_by_sketch_filtering; i++) {
                 if(candidates[i].data_num < 0) {
                     candidates[i].dist = UINT_MAX;
@@ -344,7 +405,7 @@ int main(int argc, char *argv[])
                 }
             }
             quick_sort_answer(candidates, 0, num_candidates_by_sketch_filtering - 1);
-*/
+            #endif
             // 上の選択では，grid_stride >= 2 のときは，間引かれたユニットだけから選択しているので，バケット内のデータを走査する前に，SEED候補ユニットの周辺を調べてSEED候補を選び直す．
             // この refine_seeds で選び直すと，Recallは悪化する．（∵カバーしている範囲が狭くなっているため，SLIDE-REFINEMENTの効果が弱くなる）
             // 【重要】ということなので，この処理の導入は保留
@@ -378,7 +439,11 @@ int main(int argc, char *argv[])
                     if(idx < 0) continue;
                     for(int i = bkt[idx]; i < bkt[idx + 1]; i++) {
                         int j = bmu_idx_sorted[i];
+                        #ifndef SMAP_PIVOT_FILE
                         dist_type d = priority(sketch[j], &qs);
+                        #else
+                        dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+                        #endif
                         answer_type ans = {.data_num = j, .dist = d};
                         push_kNN_buffer(&ans , knn);
                     }
@@ -399,7 +464,11 @@ int main(int argc, char *argv[])
                             SET_VISITED(vtbl, idx);
                             for(int i = bkt[idx]; i < bkt[idx + 1]; i++) {
                                 int j = bmu_idx_sorted[i];
+                                #ifndef SMAP_PIVOT_FILE
                                 dist_type d = priority(sketch[j], &qs);
+                                #else
+                                dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+                                #endif
                                 answer_type ans = {.data_num = j, .dist = d};
                                 push_kNN_buffer(&ans , knn);
                             }

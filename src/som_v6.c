@@ -1176,7 +1176,10 @@ void select_candidates_by_sketch_filtering(
         #else
         int nt_for_enumeration = NUM_THREADS;
         #endif
-        if(ivl == NULL) ivl = new_interval_list(nt_for_enumeration, target_num_candidates);
+        if(ivl == NULL || ivl->size < target_num_candidates) {
+            if(ivl != NULL) free_interval_list(ivl);
+            ivl = new_interval_list(nt_for_enumeration, target_num_candidates);
+        }
         if(fst) { fprintf(stderr, "filtering_by_sketch_enumeration_c2_n_interval (nt for enumeration = %d) ... ", nt_for_enumeration);}
         int nc = filtering_by_sketch_enumeration_c2_n_interval(&qs, som->bkt, som->que, ivl, target_num_candidates);
         if(fst) { fprintf(stderr, "OK: nc = %d\n", nc);}
@@ -1205,7 +1208,10 @@ void select_candidates_by_sketch_filtering(
         // ただし，grid_stride >= 2 のときは，間引いたユニットから選ぶ．
         // 検索対象のユニット数がNUM_K_FOR_BMUのときは，全部が候補になる（priority計算は無駄だけれど，そのままにする．
         static kNN_buffer *knn = NULL;
-        if(knn == NULL) knn = new_kNN_buffer(target_num_candidates);
+        if(knn == NULL || knn->k < target_num_candidates) {
+            if(knn != NULL) free_kNN_buffer(knn);
+            knn = new_kNN_buffer(target_num_candidates);
+        }
         select_bmu_candidates(knn, &qs, som, grid_stride);
         int num_k = target_num_candidates;
         if(knn->num < num_k) num_k = knn->num;
@@ -3560,10 +3566,27 @@ void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_
         fprintf(stderr, "cannot fread bkt (%s)\n", filename);
         exit(1); 
     }
-
     fclose(fp);
 }
 
+void get_bmu_bkt_header(const char *filename, int *num_data, int *num_units) {
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) { fprintf(stderr, "cannot open %s\n", filename); exit(1); }
+
+    if (fread(num_data, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+    if (fread(num_units, sizeof(int), 1, fp) != 1) { 
+        fclose(fp);
+        fprintf(stderr, "fread error (%s)\n", filename);
+        exit(1); 
+    }
+    fclose(fp);
+}
+#define BMU_ENTROPY
+#ifndef BMU_ENTROPY
 void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]) {
     int num_nonempty_buckets = 0;
     int sum = 0;
@@ -3584,3 +3607,47 @@ void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]) {
     std = sqrt(sum2 / num_nonempty_buckets - ave * ave);
     printf("number of non-empty bucket = %d, average number = %.2lf, stdev = %.2lf\n", num_nonempty_buckets, ave, std);
 }
+#else
+void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]) {
+    int num_nonempty_buckets = 0;
+    int sum = 0;
+    double sum2 = 0;
+
+    double H = 0.0;  // エントロピー
+
+    for(int u = 0; u < num_units; u++) {
+        int num_data_in_bkt = bkt[u + 1] - bkt[u];
+
+        if(num_data_in_bkt > 0) {
+            num_nonempty_buckets++;
+
+            // --- エントロピー ---
+            double p = (double)num_data_in_bkt / num_data;
+            H -= p * log(p);
+        }
+
+        sum += num_data_in_bkt;
+        sum2 += (double)num_data_in_bkt * num_data_in_bkt;
+    }
+
+    if(sum != num_data) {
+        printf("num_data (%d) != total data in bkt (%d)\n", num_data, sum);
+    }
+
+    double ave = (double)sum / num_units;
+    double std = sqrt(sum2 / num_units - ave * ave);
+    printf("average number of data in bucket = %.2lf, stdev = %.2lf\n", ave, std);
+
+    ave = (double)sum / num_nonempty_buckets;
+    std = sqrt(sum2 / num_nonempty_buckets - ave * ave);
+    printf("number of non-empty bucket = %d, average number = %.2lf, stdev = %.2lf\n",
+           num_nonempty_buckets, ave, std);
+
+    // --- エントロピー関連 ---
+    double H_norm = H / log((double)num_units);   // 正規化エントロピー
+    double N_eff = exp(H);                        // 有効ユニット数
+
+    printf("BMU entropy H = %.6f, normalized = %.6f, N_eff = %.2f (%.1lf%%)\n",
+           H, H_norm, N_eff, 100.0 * N_eff / num_units);
+}
+#endif

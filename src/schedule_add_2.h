@@ -6,7 +6,7 @@ SOMStage schedule[] = {
     {.epochs = 160, .num_inputs = 129, .eta0 = 0.15, .sigma0 = 3.5}, // 129×129 {1600, 0.15, 7.5} のsigma0を半分
     {.epochs = 300, .num_inputs = 257, .eta0 = 0.08, .sigma0 = 3.0},  // 257×257 {3200, 0.08, 9.0}（仕上げ） のsigma0を3分の1
 //    {.epochs = 500, .num_inputs = 257, .eta0 = 0.04, .sigma0 = 1.5},  // 257×257 {3200, 0.08, 9.0}（仕上げ） のsigma0を3分の1
-    {.epochs = 640, .num_inputs = 513, .eta0 = 0.01, .sigma0 = 1.5},  // 513×513
-    {.epochs = 1280, .num_inputs = 1025, .eta0 = 0.01, .sigma0 = 1.5},  // 1025×1025
+    {.epochs = 640, .num_inputs = 513, .eta0 = 0.01, .sigma0 = 2.5},  // 513×513
+    {.epochs = 1280, .num_inputs = 1025, .eta0 = 0.01, .sigma0 = 2.0},  // 1025×1025
     {.epochs = 25600, .num_inputs = 2049, .eta0 = 0.02, .sigma0 = 1.5}   // 2049×2049
 };

@@ -369,4 +369,5 @@ void radix_sort_graycode(graycode_with_id_t arr[], int n);
 void build_bmu_bkt(const int *bmu_idx, int num_data, int num_units, int *bmu_idx_sorted, int *bkt);
 void save_bmu_bkt(const char *filename, int num_data, int num_units, const int *bmu_idx_sorted, const int *bkt);
 void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_units, int *bmu_idx_sorted, int *bkt);
+void get_bmu_bkt_header(const char *filename, int *num_data, int *num_units);
 void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]);

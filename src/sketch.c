@@ -1505,10 +1505,29 @@ interval_list *new_interval_list(unsigned int nt, unsigned int size)
 	return il;
 }
 
+/*
+typedef struct {
+	int nt;	// nt 個のスレッドで分割
+	int size;		// 各スレッドが用いる interval 配列 list の大きさ（inteval 数）
+	int *lg;	// num[t] でスレッド t が分担する interval 数
+	interval *list;		// スレッド t が用いる部分: list[t * size], ... , list[(t + 1) * size - 1], ...
+} interval_list;
+*/
+void free_interval_list(interval_list *ivl) {
+	if(ivl == NULL) return;
+	FREE(ivl->list, sizeof(interval) * ivl->nt * ivl->size);
+	FREE(ivl->lg, sizeof(unsigned int) * ivl->nt);
+	ivl->list = NULL;
+	ivl->lg = NULL;
+	FREE(ivl, sizeof(interval_list));
+}
+
 void realloc_interval_list(interval_list *ivl, unsigned int size) {
 	FREE(ivl->list, sizeof(interval) * ivl->nt * ivl->size);
+	FREE(ivl->lg, sizeof(unsigned int) * ivl->nt);
 	ivl->size = size;
 	ivl->list = MALLOC(sizeof(interval) * ivl->nt * ivl->size);
+	ivl->lg = MALLOC(sizeof(unsigned int) * ivl->nt * ivl->size);
 	ivl->lg[0] = 0;
 	for(int i = 0; i < ivl->nt; i++) {
 		ivl->list[i * size].start = 0;

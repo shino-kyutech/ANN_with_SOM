@@ -215,7 +215,9 @@ int main(int argc, char *argv[]) {
 
     free_work_for_mixing_data(work_train);
     free_som(som);
+    #ifdef PIVOT_FILE
     free_pivot(pivot);
+    #endif
     free_dataset(ds_train);
     return 0;
 }

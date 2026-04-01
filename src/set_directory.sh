@@ -271,7 +271,7 @@ elif [ $dataset == MNIST ] ; then
 	if [ $HOSTNAME == Gamma ] ; then
 		main="/mnt/e/MNIST"
 		share="/mnt/u/MNIST"
-		pr_dir="/mnt/u/TeamDoubleFiltering-SOM/src"
+		pr_dir="/mnt/u/ANN_with_SOM/src"
 	elif [ $HOSTNAME == ALPHA ] ; then
 		main="/mnt/e/MNIST"
 		share="/mnt/u/MNIST"

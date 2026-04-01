@@ -147,6 +147,7 @@ typedef struct {
 	int *lg;	// num[t] でスレッド t が分担する interval 数
 	interval *list;		// スレッド t が用いる部分: list[t * size], ... , list[(t + 1) * size - 1], ...
 } interval_list;
+
 typedef struct {
 
 	int size, step;			// 配列の大きさ，拡張するときの増分
@@ -399,6 +400,7 @@ void filtering_by_sequential_search_using_quick_select_k(struct_query_sketch *qs
 #if defined(NARROW_SKETCH)
 interval_list *new_interval_list(unsigned int nt, unsigned int size);
 void realloc_interval_list(interval_list *ivl, unsigned int size);
+void free_interval_list(interval_list *ivl);
 vlist *new_vlist(int size, int step);
 void add_vlist(vlist *vl, interval i);
 void makenull_vlist(vlist *vl);
