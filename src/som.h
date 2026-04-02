@@ -6,9 +6,12 @@
 #include <stdint.h>
 #include <math.h>
 #include <time.h>
+#include <stdatomic.h>
+#include "parm.h"
 #include "ftr.h"
 #include "e_time.h"
 #include "sketch.h"
+#include <float.h>
 
 /*============================
   マクロ設定
@@ -30,11 +33,20 @@
 #endif
 
 #if SOM_DATA_TYPE == DATA_DOUBLE
-typedef double som_data_t;
+typedef double som_data_t, distance_t;
+#define DIST_MAX DBL_MAX
 #elif SOM_DATA_TYPE == DATA_FLOAT
 typedef float som_data_t;
+typedef double distance_t;
+#define DIST_MAX DBL_MAX
 #elif SOM_DATA_TYPE == DATA_UINT8
-typedef uint8_t som_data_t;
+#ifndef MNIST
+typedef ftr_element_type som_data_t;
+#else
+typedef unsigned char som_data_t;
+#endif
+typedef int distance_t;
+#define DIST_MAX INT_MAX
 #else
 #error "Unknown SOM_DATA_TYPE"
 #endif
@@ -68,7 +80,9 @@ typedef uint8_t som_data_t;
 
 #define MIN_REFINEMENT_STEPS ((GRID_STRIDE_EFFECTIVE + 1) / 2)
 
-#if REFINEMENT_STEPS < MIN_REFINEMENT_STEPS
+#if REFINEMENT_STEPS == 0
+    #define REFINEMENT_STEPS_EFFECTIVE 0
+#elif REFINEMENT_STEPS < MIN_REFINEMENT_STEPS
     #define REFINEMENT_STEPS_EFFECTIVE MIN_REFINEMENT_STEPS
 #else
     #define REFINEMENT_STEPS_EFFECTIVE REFINEMENT_STEPS
@@ -91,126 +105,269 @@ typedef struct {
 #define IDX_TO_X(size_x,idx) ((idx) % (size_x))
 
 // som や compact_som の重みベクトル（実際は先頭アドレス）を表すマクロ
-#define WEIGHT_OF(som,y,x) ((som)->weight[IDX_OF_Y_X((som)->grid_x,y,x)])
+//#define WEIGHT_OF(som,y,x) ((som)->weight[IDX_OF_Y_X((som)->grid_x,y,x)])
+#define SKETCH_OF(som,y,x) (som->sketch[(y) * (som->grid_x) + (x)])
+#define WEIGHT_OF(som,y,x) (som->weight[(y) * (som->grid_x) + (x)])
+#define INFO_OF(som,y,x) (som->info[(y) * (som->grid_x) + (x)])
 
 typedef som_data_t vec_t[FTR_DIM];
-typedef unsigned char compact_vec_t[FTR_DIM];
+typedef unsigned char compact_som_data_t, compact_vec_t[FTR_DIM];
 
-//  ノード定義（学習時のみ）（som_data_t は double が default）
-typedef struct {
-    int grid_x;     // SOM の大きさ（幅）
-    int grid_y;     // （高さ）
-    vec_t *weight; // 重みベクトル．grid_y * grid_x の大きさで，2次元配列（風）に使用する．
-} som_t;
-
-// コンパクト版（ftr_element_type = uint8（MNISTの場合））ノード定義
-// 学習済み SOM を保存するときに用いる．
-// テストデータでマップを作るときもこれを使用する．
-typedef struct {
-    int grid_x;
-    int grid_y;
-    compact_vec_t *weight;
-} compact_som_t;
-
+//    grid_t grid;            // ノードの格子座標（現状では不要だが，将来のため）
+//    int selected;           // BMU として選択された回数
+//    int num_updated;        // 学習時に更新された回数（実際には学習率が小さくて移動していなくても）
+//    #ifdef MNIST
+//    int label_count[10];    // BMU として選択した入力のラベルカウンター
+//    int unknown_count;      // 未知ラベルカウンター 
+//    #endif
+//    double sum_qe;          // QE の合計
+//    double sum2_qe;         // QE の2乗和
 typedef struct {
     grid_t grid;            // ノードの格子座標（現状では不要だが，将来のため）
     int selected;           // BMU として選択された回数
+    int num_updated;        // 学習時に更新された回数（実際には学習率が小さくて移動していなくても）
+    #ifdef MNIST
     int label_count[10];    // BMU として選択した入力のラベルカウンター
     int unknown_count;      // 未知ラベルカウンター 
+    #endif
     double sum_qe;          // QE の合計
     double sum2_qe;         // QE の2乗和
 } som_info_t;
 
-// 距離関数（非対称，v1 は som_data_t で double や float，v2 は ftr_ele,ent_type で unsigned char）
-// （注意）スケッチやSMAPで使用する距離関数（dist_L1, dist_L2）とは別
-// Compact_Node を使うときの距離関数は，スケッチ用のもの（dist_L1, dist_L2 など）を使うこと．
-//typedef struct {
-//    int epochs;     // このサイズで学習するエポック数
+//    int grid_x;         // SOM の大きさ（幅）
+//    int grid_y;         // （高さ）
+//    vec_t *weight;      // 重みベクトル．grid_y * grid_x の大きさで，2次元配列（風）に使用する．
+//    sketch_type *sketch; // ユニットのスケッチ（使用しないときはNULL）
+//    #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
+//    struct_bucket *bkt;
+//    struct_que_c2_n *que;
+//    #endif
+//    som_info_t *info;   // SOM 情報
+//  SOM構造体定義（学習時のみ，som_data_t は double または float にすること）
+typedef struct {
+    int grid_x;         // SOM の大きさ（幅）
+    int grid_y;         // （高さ）
+    vec_t *weight;      // 重みベクトル．grid_y * grid_x の大きさで，2次元配列（風）に使用する．
+    sketch_type *sketch; // ユニットのスケッチ（使用しないときはNULL）
+    #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
+    struct_bucket *bkt;
+    struct_que_c2_n *que;
+    #endif
+    som_info_t *info;   // SOM 情報
+} som_t;
+
+//    int epochs;     // 学習するエポック数
+//    int num_inputs; // 各エポックでの入力数
 //    double eta0;    // 初期学習率
 //    double sigma0;  // 初期近傍幅
-//} SOMStage;
-
+typedef struct {
+    int epochs;     // 学習するエポック数
+    int num_inputs; // 各エポックでの入力数
+    double eta0;    // 初期学習率
+    double sigma0;  // 初期近傍幅
+} SOMStage;
 
 // 関数プロトタイプ
-som_t *new_som(int size_x, int size_y);
-void free_som(som_t *som);
-som_info_t *new_som_info(int grid_x, int grid_y);
-void reset_som_info(som_info_t *som_info, int grid_x, int grid_y);
-void free_som_info(som_info_t *som_info, int grid_x, int grid_y);
-compact_som_t *new_compact_som(int size_x, int size_y);
-void free_compact_som(compact_som_t *compact_som);
-void copy_som_to_compact_som(som_t *som, compact_som_t *compact_som);
-double distance(const vec_t v1, const compact_vec_t v2, int dim);
-double ea_distance(const vec_t v1, const compact_vec_t v2, double limit, int dim);
-double distance_uint8(const compact_vec_t v1, const compact_vec_t v2, int dim);
-double ea_distance_uint8(const compact_vec_t v1, const compact_vec_t v2, double limit, int dim);
-/*
-double distance(const som_data_t *v1, const ftr_element_type *v2, int dim);
-double ea_distance(const som_data_t *v1, const ftr_element_type *v2, double limit, int dim);
-double distance_uint8(const unsigned char *v1, const ftr_element_type *v2, int dim);
-double ea_distance_uint8(const unsigned char *v1, const ftr_element_type *v2, double limit, int dim);
-*/
-void init_som(struct_dataset *ds, som_t *som);
-bmu_result_t select_bmu(som_t *som, ftr_element_type *input);
-bmu_result_t select_bmu_compact(compact_som_t *compact_som, ftr_element_type *input);
-#ifdef PIVOT_FILE
-// PIVOT_FILEが定義されているときは，スケッチのpriorityを用いたフィルタリングによる ANN-BMU 選択を行う．
-typedef struct {
-    sketch_type *sketch;
-    int size_x, size_y;
-} sketch_of_som;
 
-// sketch_of_som の [y][x] に相当する相当する sketch を表すマクロ
-#define SKETCH_OF_SOM(sos,y,x) (sos->sketch[(y) * (sos->size_x) + (x)])
-//#ifdef USE_UINT8_SOM
-//#define DATA_TO_SKETCH(sketch,pivot)
-// 【廃止】sketch_of_som の [y][x] に相当する相当する配列添え字を表すマクロとその逆に y と x を取り出すマクロ（sosに限らず使える汎用を使うこと）
-// #define IDX_OF_SKETCH_OF_SOM(sos,y,x) ((y) * (sos->size_x) + (x))
-// #define IDX_TO_Y(sos,idx) ((idx) / sos->size_x)
-// #define IDX_TO_X(sos,idx) ((idx) % sos->size_x)
-sketch_of_som *new_sketch_of_som(int size_y, int size_x);
-void free_sketch_of_som(sketch_of_som *sos);
-void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, sketch_of_som *sos);
-#ifdef GRID_STRIDE
-void select_even_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, sketch_of_som *sos);
+void print_som_info(som_t *som);
+som_t *new_som(int size_x, int size_y);
+void new_som_weight(som_t *som);
+void free_som_weight(som_t *som);
+void new_som_info(som_t *som);
+void free_som_info(som_t *som);
+void init_som(struct_dataset *ds, som_t *som);
+void free_som(som_t *som);
+void reset_som_info(som_t *som);
+
+void copy_vec_to_uint8(ftr_element_type *u, vec_t v);
+
+#ifdef ENABLE_STATS
+#define DISTANCE_FOR_SOM(v1, v2, dim) (STATS_RECORD.enable_distance_computation_count ? atomic_fetch_add(&STATS_RECORD.distance_computation_count, 1) : 0, distance(v1, v2, dim))
+#else
+#define DISTANCE_FOR_SOM(v1, v2, dim) distance(v1, v2, dim)
 #endif
-bmu_result_t select_bmu_by_sketch(som_t *precise_som, compact_som_t *compact_som, sketch_of_som *sos, pivot_type *pv, ftr_element_type *input);
-bmu_result_t select_bmu_by_sketch_using_precise_som(som_t *precise_som, compact_som_t *compact_som, sketch_of_som *sos, pivot_type *pv, ftr_element_type *input);
-//grid_t select_bmu_sketch_v2(compact_som_t *compact_som, sketch_of_som *sos, pivot_type *pv, ftr_element_type *input, int visited[][MAX_GRID_X], double dist_table[][MAX_GRID_X]);
-//grid_t select_bmu_sketch_v3(compact_som_t *compact_som, sketch_of_som *sos, pivot_type *pv, ftr_element_type *input);
-bmu_result_t refine_bmu_compact(bmu_result_t current, som_t *precise_som, compact_som_t *compact_som, ftr_element_type *input);
-//grid_t refine_bmu_compact_v2(double *dist, grid_t current, compact_som_t *compact_som, ftr_element_type *input, int visited[][MAX_GRID_X], double disy_table[][MAX_GRID_X]);
-//grid_t refine_bmu_compact_v3(double *dist, grid_t current, compact_som_t *compact_som, ftr_element_type *input, char visited[]);
-void modify_som_and_compact_som(som_t *som, compact_som_t *compact_som, sketch_of_som *sos, pivot_type *pivot, grid_t bmu, ftr_element_type *input, double eta, double sigma);
+
+distance_t distance(const vec_t v1, const ftr_element_type *v2, int dim);
+double ea_distance(const vec_t v1, const ftr_element_type *v2, double limit, int dim);
+bmu_result_t select_bmu_naive(const som_t *som, ftr_element_type *input);
+bmu_result_t select_bmu(const som_t *som, ftr_element_type *input, int grid_stride, int num_seed_candidates, int refinement_steps);
+bmu_result_t select_bmu_by_from_seeds_and_refinement(
+    const som_t *som, const ftr_element_type *input, 
+    const answer_type candidates[], const int num_seed_candidates, 
+    int refinement_steps, bmu_result_t *second_bmu
+);
+void refine_seeds(const som_t *som, const ftr_element_type *input, answer_type candidates[], const int num_seed_candidates, int refinement_steps);
+#ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
+struct_bucket *new_bucket_for_som(som_t *som, int grid_stride);
 #endif
-som_t *expand_som(som_t *som);
-void modify_som(som_t *som, grid_t bmu, ftr_element_type *input, double eta, double sigma);
+void select_bmu_candidates(kNN_buffer *knn, struct_query_sketch *qs, const som_t *som, int grid_stride);
+void select_candidates_by_sketch_filtering(
+    const som_t *som, ftr_element_type *input, const pivot_type *pivot, 
+    int grid_stride, int num_candidates, answer_type candidates[], 
+    int refinement_steps, bmu_result_t true_bmu);
+void select_seed_candidates(const som_t *som, ftr_element_type *input, answer_type candidates[], int num_candidates, int num_seed_candidates);
+bmu_result_t select_bmu_by_sketch(
+    const som_t *som, ftr_element_type *input, pivot_type *pivot, 
+    int grid_stride, int num_candiadtes, int num_seed_candidates, int refinement_steps
+);
+void expand_som(som_t *som);
+void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double eta, double sigma, pivot_type *pivot);
+
+void shuffle_weights(som_t *som);
+
+void som_train(
+    som_t *som,					// SOM構造体（ユニット重みを含む）
+    work_for_mixing_data *work,	// 学習データ生成の作業域
+    rng_t *rng_state,            // 乱数 state
+    pivot_type *pivot,			// スケッチのピボット
+    SOMStage schedule,		    // 学習スケジュール（エポック数，初期学習率，初期シグマ）
+    int grid_stride,            // GRID-STRIDE法のSTRIDE
+    int num_candidates,         // スケッチフィルタリングで求める候補数
+    int num_seed_candidates,    // SEED候補数
+    int refinement_steps
+);
+
+//    sketch_type code;     // 30ビットスケッチの graycode
+//    int id;               // 元のID（ユニット番号 or 入力番号）
+//    char is_unit;         // true = SOMユニット, false = 入力
+typedef struct {
+    sketch_type code;     // 30ビットスケッチの graycode
+    int id;               // 元のID（ユニット番号 or 入力番号）
+    char is_unit;         // true = SOMユニット, false = 入力
+} graycode_with_id_t;
+
+sketch_type sketch_to_graycode(sketch_type sketch, int width, const unsigned char index_order[]);
+void shuffle_index_order(unsigned char index_order[], int width, int seed);
+int cmp_graycode_with_id_t(const void *a, const void *b);
+
+/*
+//    answer_type *buff;        // 候補ユニットの id（格子座標を1次元で表したもの）の配列
+//    int size;       // 配列の大きさ
+//    int num;        // 格納済み候補数
+typedef struct {
+    answer_type *buff;        // 候補ユニットの id（格子座標を1次元で表したもの）の配列
+    int size;       // 配列の大きさ
+    int num;        // 格納済み候補数
+} bmu_candidate_buffer_t;
+
+bmu_candidate_buffer_t *new_bmu_candidate_buffer(int size);
+void free_bmu_candidate_buffer(bmu_candidate_buffer_t *c);
+void correct_bmu_candidates_from_sorted_gray_code(graycode_with_id_t *arr, int n, bmu_candidate_buffer_t *candidates[]);
+void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
+                          graycode_with_id_t *inputs, int num_inputs,
+                          int width, int num_mappings,
+                          bmu_candidate_buffer_t *candidates[]);
+*/
+void correct_bmu_candidates_from_sorted_gray_code(graycode_with_id_t *arr, int n, answer_type *candidates[], int sort_num);
+void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
+                          graycode_with_id_t *inputs, int num_inputs,
+                          int width, int num_mappings,
+                          answer_type *candidates[]);
+// som に入力データをバッチ形式でマップする．
+// som: SOM
+// work: 入力を受け取るための作業域（合成データを作る）
+// num_input: 入力データ総数
+// pivot: スケッチフィルタリングを用いるときのピボット．使わないときは NULL
+void map_data_batch(som_t *som, work_for_mixing_data *w, int num_input, pivot_type *pivot);
+void map_data_batch_using_graycode_sort(som_t *som, work_for_mixing_data *work, int num_input, pivot_type *pivot);
+void map_dataset(som_t *som, struct_dataset *ds, pivot_type *pivot, int bmu_idx[], int grid_stride, int refinement_steps);
+void map_dataset_from_ftr_file(som_t *som, int num_ftr_files, char *ftr_filename[], pivot_type *pivot, int bmu_idx[], int grid_stride, int refinement_steps);
+void make_sketch_of_dataset(struct_multi_ftr *mf, pivot_type *pivot, sketch_type sketch[]);
+void save_sketch(char *sketch_file, sketch_type sketch[], int num_data);
+void load_sketch(char *sketch_file, sketch_type sketch[], int expected_num_data);
+void reset_stats(SOMStage schedule, int grid_x, int grid_y);
+void print_stats(void);
+#ifdef MNIST
 void save_label_map_ppm(const char *filename, const int *label, int width, int height);
-void save_som(const char *filename, const som_t *som);
-som_t *load_som(const char *filename);
-void save_compact_som(const char *filename, const compact_som_t *som);
-compact_som_t *load_compact_som(const char *filename);
-void save_som_info(const char *filename, const som_info_t *som_info, int grid_x, int grid_y);
-som_info_t *load_som_info(const char *filename, int grid_x, int grid_y);
-void reset_bmu_selected(som_t *som, compact_som_t *compact_som);
+#endif
+void save_bmu_freq_map_ppm(const char *filename, const som_t *som);
+void save_som_weight(const char *filename, const som_t *som);
+void load_som_weight(const char *filename, som_t *som);
+//void save_compact_som(const char *filename, const compact_som_t *compact_som);
+//void save_som_as_compact_som(const char *filename, const som_t *som);
+//compact_som_t *load_compact_som(const char *filename);
+void save_som_info(const char *filename, const som_t *som);
+void load_som_info(const char *filename, som_t *som);
+void reset_bmu_selected(som_t *som);
 void reset_som_info_selected(som_info_t *som_info, int size_x, int size_y);
 void print_som_info_selected(som_info_t *som_info, int size_x, int size_y);
 
 // 実行時統計用
+//  SOMStage schedule;                      // スケジュール（エポック数，入力数，初期学習率，初期シグマ）
+//  int num_units;                          // 総ユニット数（grid_x * grid_y）
+//  int num_updated_units;                 // 学習時に更新されたユニット数，スケッチ数
+//  int num_updated_sketches;              // 学習時に更新されたユニット数，スケッチ数
+//  double sum_qe, sum2_qe;                 // input と bmu の距離と2乗の総和（平均と標準偏差を求めるため）
+//  int num_live_units;                   // dead ユニット数
+//  int enable_distance_computation_count;  // これが 1 のときに，距離計算回数をカウントする．
+//  int distance_computation_count;         // 距離計算回数
+//  int true_bmu_correctly_selected_by_sketch; // sketch filteringで真のbmuが選ばれた回数（8近傍補正前）
+//  int true_bmu_correctly_selected;         // 真のbmuが選ばれた回数（補正後も含む）
+//  double cost_bmu, cost_update;    // bmu 選択コスト，update コスト
+typedef struct {
+    SOMStage schedule;                      // スケジュール（エポック数，入力数，初期学習率，初期シグマ）
+    int num_units;                          // 総ユニット数（grid_x * grid_y）
+    int num_updated_units;                 // 学習時に更新されたユニット数，スケッチ数
+    int num_updated_sketches;              // 学習時に更新されたユニット数，スケッチ数
+    double sum_qe, sum2_qe;                 // input と bmu の距離と2乗の総和（平均と標準偏差を求めるため）
+    int num_live_units;                     // live ユニット数（総ユニット数からこれを引けば，dead ユニット数が求められる．
+    int enable_distance_computation_count;  // これが 1 のときに，距離計算回数をカウントする．
+    atomic_size_t distance_computation_count;         // 距離計算回数
+    long long priority_computation_count;   // Priority（スケッチによる射影距離）計算回数
+    int true_bmu_correctly_selected_by_sketch;   // sketch filteringで真のbmuが選ばれた回数（8近傍補正前）
+    int true_bmu_selected_within_refinement_steps_by_sketch;   // sketch filteringで真のbmuが REFINEMENT_STEPS 以内に選ばれた回数
+    int true_bmu_correctly_selected;             // 真のbmuが選ばれた回数（補正後も含む）
+    double cost_bmu, cost_filtering, cost_priority, cost_update;    // bmu 選択コスト，フィルタリングコスト，priority コスト，update コスト
+    #ifdef MEASURE_TE
+    #define MAX_TE_DIST 128
+    int te_errors;
+    long long te_total;                 /* TE計測回数 */
+    long long te_dist_sum;              /* 距離合計（平均用） */
+    long long te_dist_max;              /* 最大距離 */
+    long long te_dist_hist[MAX_TE_DIST + 1];
+    long long te_dist_overflow;         /* MAX_TE_DIST超え */
+    #endif
+} learning_stats;
+
 #ifdef ENABLE_STATS
-extern int num_modified_units, num_modified_sketches;   // 学習時に更新されたユニット数，スケッチ数
-extern double sum_qe, sum2_qe;                          // input と bmu の距離と2乗の総和（平均と標準偏差を求めるため）
-extern double sum_qe_compact, sum2_qe_compact;          // compact_som 用
-extern double sum_qe_sketch, sum2_qe_sketch;            // sketch による ANN_BMU 用
-extern int count_dead_units;                            // dead ユニット数
-extern int distance_computation_count;                  // 距離計算回数
-extern int enable_distance_count;                       // 距離計算回数をカウントするかどうかのフラグ
+extern learning_stats STATS_RECORD;
 #endif
-#ifdef REPORT_ANN_BMU
-extern int bmu_correctly_selected_by_sketch;        // sketch filteringで正しいbmuが選ばれた回数（8近傍補正前）
-extern int bmu_correctly_selected;                  // 正しいbmuが選ばれた回数（補正後も含む）
-extern int true_bmu_correctly_selected_by_sketch;   // sketch filteringで真のbmuが選ばれた回数（8近傍補正前）
-extern int true_bmu_correctly_selected;             // 真のbmuが選ばれた回数（補正後も含む）
-extern int bmu_refined;                             // 8近傍補正で改良された回数（補正しても，正解でない場合も含む）
-extern int bmu_exp, bmu_exp2;                       // bmu検索回数．8近傍展開回数とその2乗の合計（平均と標準偏差を求めるため）
-#endif
+
+// Map の滑らかさ等を見るための関数
+typedef struct {
+    double mean;
+    double stddev;
+    double min;
+    double max;
+    double cv;
+    size_t count_over_2sigma;
+    size_t total;
+} Stats;
+
+double L2_distance(const vec_t *w, int y1, int x1, int y2, int x2, int W);
+Stats compute_neighbor_stats(const vec_t *w, int H, int W);
+void print_neighbor_stats(Stats *s);
+void print_unit_length_stats(som_t *som);
+
+void print_bmu_histogram_bar(som_t *som, int bins);
+
+typedef struct {
+unsigned long long *bittbl;
+int size;
+} visited_t;
+
+visited_t *new_visited_table(int size);
+void free_visited_table(visited_t *vtbl);
+
+#define CLEAR_VISITED(tbl) (memset(tbl->bittbl, 0, WORD_SIZE * NUM_WORDS(tbl->size)))
+#define SET_VISITED(tbl, idx) (write_bit_expanded(idx, 1, tbl->bittbl))
+#define IS_VISITED(tbl, idx) (bit_check_expanded(tbl->bittbl, idx))
+
+void quick_partial_sort(graycode_with_id_t arr[], int i, int j);
+void radix_sort_graycode(graycode_with_id_t arr[], int n);
+
+void build_bmu_bkt(const int *bmu_idx, int num_data, int num_units, int *bmu_idx_sorted, int *bkt);
+void save_bmu_bkt(const char *filename, int num_data, int num_units, const int *bmu_idx_sorted, const int *bkt);
+void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_units, int *bmu_idx_sorted, int *bkt);
+void get_bmu_bkt_header(const char *filename, int *num_data, int *num_units);
+void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]);
