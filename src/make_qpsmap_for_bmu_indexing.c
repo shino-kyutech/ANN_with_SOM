@@ -13,7 +13,7 @@
 #include "sketch.h"
 #include "bit_op.h"
 #include "e_time.h"
-#include "som_v6.h"
+#include "som.h"
 
 int main(int argc, char *argv[]) {
 	int num_ftr_files = argc - 1;               // パラメータは，データセットのファイル群 (ds_00.ftr, ds_01.ftr, ... )

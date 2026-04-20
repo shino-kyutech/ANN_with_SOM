@@ -214,7 +214,7 @@ fi
 echo "$cflags" 
 
 #lb_list="bit_op ftr e_time sketch quick som"
-lb_list="bit_op ftr e_time sketch quick som_v6 rng"
+lb_list="bit_op ftr e_time sketch quick som rng"
 lb=""
 for l in $lb_list ; do
   lb="$lb $pr_dir/$l.c"

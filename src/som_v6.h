@@ -236,6 +236,25 @@ typedef struct {
     char is_unit;         // true = SOMユニット, false = 入力
 } graycode_with_id_t;
 
+
+typedef struct {
+    som_t *som;
+    pivot_type *pivot;
+    int batch_size;
+    int grid_stride;
+    int refinement_steps;
+    int num_sorts;
+    int num_around;
+    int num_seeds;
+    int num_stride_skipped_units;
+    int candidate_buffer_size;
+    kNN_buffer **knn;
+    answer_type **candidates;
+    graycode_with_id_t *graycode_of_units;
+    graycode_with_id_t *graycode_of_input;
+    visited_t **vtbl_pool;
+} work_for_bmu_selection_using_graycode_sort;
+
 sketch_type sketch_to_graycode(sketch_type sketch, int width, const unsigned char index_order[]);
 void shuffle_index_order(unsigned char index_order[], int width, int seed);
 int cmp_graycode_with_id_t(const void *a, const void *b);
@@ -263,6 +282,28 @@ void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
                           graycode_with_id_t *inputs, int num_inputs,
                           int width, int num_mappings,
                           answer_type *candidates[]);
+
+work_for_bmu_selection_using_graycode_sort *new_work_for_bmu_selection_using_graycode_sort(
+    som_t *som, 
+    pivot_type *pivot,
+    int grid_stride,
+    int refinement_steps,
+    int batch_size, 
+    int num_sorts, 
+    int num_around, 
+    int num_seeds,
+    int num_threads
+);
+// input のBMUをバッチ処理で求める．バッチサイズは，work->batch_size で指定する．
+// 入力数がバッチサイズより大きいときは，この関数内で，バッチ処理を繰り返して，BMUを求める．
+// 少ないときには，入力数をバッチサイズとして，複数回に分けて処理する．
+// 結果を受け取る配列 bmu は，入力数分の大きさ以上とすること．
+void select_bmu_using_graycode_sort(
+    const som_t *som, 
+    const vet_c input[], const int num_input,
+    work_for_bmu_selection_using_graycode_sort *work, bmu_result_t bmu[]
+);
+
 // som に入力データをバッチ形式でマップする．
 // som: SOM
 // work: 入力を受け取るための作業域（合成データを作る）

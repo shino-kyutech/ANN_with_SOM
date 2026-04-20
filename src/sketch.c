@@ -897,6 +897,7 @@ void set_query_sketch(struct_query_sketch *qs, query_type *query, const pivot_ty
 				#else
 				qs->bd[j] = fabs(sqrt(dist) - sqrt(pivot->r[j])); // score_1, score_inf
 				#endif
+//				fprintf(stderr, "set_query_sketch: dist = %d, bd[%d] = %d\n", dist, j, qs->bd[j]); getchar();
 			#else
 				#ifdef SCORE_2
 				fprintf(stderr, "(1) set_query_sketch\n"); exit(0);
@@ -1241,6 +1242,7 @@ void set_query_sketch_p(struct_query_sketch *qs, query_type *query, pivot_type *
 		#ifndef SQRT_FTR
 			if(p != DBL_MAX) {
 				qs->bd[j] = pow(fabs(sqrt(dist) - sqrt(pivot->r[j])), p); // score_p
+//				fprintf(stderr, "set_query_sketch_p: p = %.2lf, dist = %d, bd[%d] = %d\n", p, dist, j, qs->bd[j]); getchar();
 			} else {
 				qs->bd[j] = fabs(sqrt(dist) - sqrt(pivot->r[j])); // score_inf
 			}

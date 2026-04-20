@@ -8,6 +8,7 @@ query       = query file
 som         = filename of learned SOM 
 pivot       = pivot file (NONE.pv -> BMU without filtering) 
 smap_pivot  = pivot file for QPSMAP (NONE.pv -> without using QPSMAP filtering) 
+smap_order  = 0 -> as is, 1 -> sorted in bmu_idx order
 q_bit       = quantize bit
 q_range     = quantize range
 plus_half   = plus in recover (PLUS_HALF), or -1 -> use lower bound
@@ -33,6 +34,7 @@ query=$1; shift
 som=$1; shift
 pivot=$1; shift
 pivot2=$1; shift
+smap_order=$1; shift
 qbit=$1; shift		# QPSMAP の量子化ビット数（1, 2, 3, 4, 6）
 qrange=$1; shift	# 量子化の範囲．標準偏差の倍数で指定．±qrange*sigma の範囲を量子化し，それ以外は最大または最小に丸める
 phalf=$1; shift		# 部分復元距離を計算するときに，量子化値にこの値をプラスして用いる．通常 0.5 
@@ -139,10 +141,18 @@ if [ $pivot2 != "NONE.pv" ] ; then
 
     qqbit=$qbit
     if [ $qbit -eq 6 ] ; then
-    sm="$sm_dir/${som}_${pivot2}_${range}_3-bit.sm"
-    qqbit=3
+        if [ $smap_order -eq 0 ] ; then
+            sm="$sm_dir/${pivot2}_${range}_3-bit.sm"
+        else
+            sm="$sm_dir/${som}_${pivot}_${pivot2}_${range}_3-bit.sm"
+        fi
+        qqbit=3
     else
-    sm="$sm_dir/${som}_${pivot2}_${range}_${qbit}-bit.sm"
+        if [ $smap_order -eq 0 ] ; then
+            sm="$sm_dir/${pivot2}_${range}_${qbit}-bit.sm"
+        else
+            sm="$sm_dir/${som}_${pivot}_${pivot2}_${range}_${qbit}-bit.sm"
+        fi
     fi
     if [ ! -e $sm ] ; then
         echo qpsmap file $sm does not exist.
@@ -215,9 +225,14 @@ cflags="$cflags -DANSWER_FILE=\"$an\""
 cflags="$cflags -DBMU_BKT_FILE=\"$bkt\""
 cflags="$cflags -DSKETCH_FILE=\"${sketch}\""
 if [ $pivot2 != "NONE.pv" ] ; then
-cflags="$cflags -DSMAP_DIM=$w2"
-cflags="$cflags -DSMAP_PIVOT_FILE=\"$p2\""
-cflags="$cflags -DQPSMAP_FILE=\"$sm\""
+    cflags="$cflags -DSMAP_DIM=$w2"
+    cflags="$cflags -DSMAP_PIVOT_FILE=\"$p2\""
+    cflags="$cflags -DQPSMAP_FILE=\"$sm\""
+    if [ $smap_order -eq 0 ] ; then
+        cflags="$cflags -DQPSMAP_ARRANGEMENT_ASIS"
+    else
+        cflags="$cflags -DQPSMAP_ARRANGEMENT_IN_BMU_IDX_ORDER"
+    fi
 fi
 cflags="$cflags -DWITH_TIE_CARE"
 if [ $ftr_on -eq 1 ] ; then
@@ -325,9 +340,9 @@ echo "$cflags"
 
 #lb_list="bit_op ftr e_time sketch quick som"
 if [ $pivot2 != "NONE.pv" ] ; then
-lb_list="bit_op ftr e_time sketch smap quick som_v6 rng"
+lb_list="bit_op ftr e_time sketch smap quick som rng"
 else
-lb_list="bit_op ftr e_time sketch quick som_v6 rng"
+lb_list="bit_op ftr e_time sketch quick som rng"
 fi
 lb=""
 for l in $lb_list ; do

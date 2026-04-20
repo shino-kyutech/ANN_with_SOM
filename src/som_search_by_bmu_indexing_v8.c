@@ -55,7 +55,7 @@ BMU_BKT が与えられていれば，読込む（load_bmu_bkt）．
 #include "quick.h"
 #include "bit_op.h"
 #include "e_time.h"
-#include "som_v6.h"
+#include "som.h"
 
 int main(int argc, char *argv[])
 {
@@ -210,6 +210,19 @@ int main(int argc, char *argv[])
     }
 	fprintf(stderr, "read qpsmap (packed quantized images) of data OK.\n");
     fclose(fp_qpsmap);
+
+    #ifdef QPSMAP_ARRANGEMENT_ASIS
+    tiny_int (*temp)[PACKED_QPSMAP_SIZE]; // 圧縮形式の量子化射影像はデータのみ．質問は量子化していない射影像だけを使用する．
+    temp = MALLOC(sizeof(tiny_int) * PACKED_QPSMAP_SIZE * num_data);
+    fprintf(stderr, "qpsmap arrangement is as is. Sorting in bmu_idx order ... ");
+    for(int i = 0; i < num_data; i++) {
+        memcpy(temp[i], packed_qpsmap_data[bmu_idx_sorted[i]], sizeof(tiny_int) * PACKED_QPSMAP_SIZE);
+    }
+    FREE(packed_qpsmap_data, sizeof(tiny_int) * PACKED_QPSMAP_SIZE * num_data);
+    packed_qpsmap_data = temp;
+    fprintf(stderr, "OK\n");
+    #endif
+
     #endif
 
     // 質問とその正解情報を準備する．
@@ -235,7 +248,6 @@ int main(int argc, char *argv[])
     // 各質問のNNを求める
 	FILE *fp = stdin;
 	char line[4000], *cmdline, *file_name;
-	FILE *fp2;
 
     #ifndef STACK_SIZE
     #define STACK_SIZE 10
@@ -375,7 +387,11 @@ int main(int argc, char *argv[])
                 static query_type query = {.query_num = 0, .ftr = NULL};
                 query.query_num++;
                 query.ftr = qr_ftr;
+//                #ifdef SCORE_P_1ST
+//                set_query_sketch_p(&qs, &query, pivot, 0.1 * SCORE_P_1ST);
+//                #else
                 set_query_sketch(&qs, &query, pivot);
+//                #endif
             #else
 				// 質問毎に非対称距離計算のための準備をしておく．
 				// 2nd filtering のためのデータの圧縮形式の qpsmap との射影距離を計算するための表関数 table_for_packed を作る．
@@ -440,9 +456,13 @@ int main(int argc, char *argv[])
                     for(int i = bkt[idx]; i < bkt[idx + 1]; i++) {
                         int j = bmu_idx_sorted[i];
                         #ifndef SMAP_PIVOT_FILE
-                        dist_type d = priority(sketch[j], &qs);
+                            dist_type d = priority(sketch[j], &qs);
                         #else
-                        dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+//                            #ifdef QPSMAP_ARRANGEMENT_ASIS
+//                            dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[j]);
+//                            #else
+                            dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+//                            #endif
                         #endif
                         answer_type ans = {.data_num = j, .dist = d};
                         push_kNN_buffer(&ans , knn);
@@ -465,9 +485,13 @@ int main(int argc, char *argv[])
                             for(int i = bkt[idx]; i < bkt[idx + 1]; i++) {
                                 int j = bmu_idx_sorted[i];
                                 #ifndef SMAP_PIVOT_FILE
-                                dist_type d = priority(sketch[j], &qs);
+                                    dist_type d = priority(sketch[j], &qs);
                                 #else
-                                dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+//                                    #ifdef QPSMAP_ARRANGEMENT_ASIS
+//                                    dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[j]);
+//                                    #else
+                                    dist_type d = projected_dist_packed_table(table_for_packed, packed_qpsmap_data[i]);
+//                                    #endif
                                 #endif
                                 answer_type ans = {.data_num = j, .dist = d};
                                 push_kNN_buffer(&ans , knn);
@@ -565,7 +589,15 @@ int main(int argc, char *argv[])
         // 後始末
         free_kNN_buffer(knn);
         double search_cost = e_time(&tp1, &tp2);
+        fprintf(stderr, "done with");
+        for(int i = 0; i < num_prm; i++) fprintf(stderr, " %s = %d", prompt[i], *(p_prm[i]));
+        fprintf(stderr, "\n");
+        #ifdef SCORE_P_1ST
+        printf("Recall = %d (%.2lf%%), Cost = %.2lf (%.2lf (ms/q))", recall, 100.0 * recall / num_queries, search_cost, 1000.0 * search_cost / num_queries);
+        printf(": SCORE_P_1ST = %d, SCORE_P_2ND = %d\n", SCORE_P_1ST, SCORE_P_2ND);
+        #else
         printf("Recall = %d (%.2lf%%), Cost = %.2lf (%.2lf (ms/q))\n", recall, 100.0 * recall / num_queries, search_cost, 1000.0 * search_cost / num_queries);
+        #endif
         printf("number of visited units at second filtering = %d (%.2lf), number of priority computation = %d (%.2lf)\n", 
             num_visited_units_at_second_filtering, (double)num_visited_units_at_second_filtering / num_queries,
             num_priority, (double)num_priority / num_queries);

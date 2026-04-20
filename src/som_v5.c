@@ -1437,11 +1437,11 @@ void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double et
     if (radius > max_ry) radius = max_ry;
 
     double inv_2sigma2 = 1.0 / (2.0 * sigma * sigma);
-    #ifdef ENABLE_STATS
+//    #ifdef ENABLE_STATS
     int local_num_updated_units = 0;
     int local_num_updated_sketches = 0;
-    #endif
-    
+//    #endif
+
     #if defined(_OPENMP) && NUM_THREADS > 1
 //    #pragma omp parallel for
     #pragma omp parallel for reduction(+:local_num_updated_units, local_num_updated_sketches)
@@ -1495,8 +1495,8 @@ void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double et
             #endif
         }
     }
-    STATS_RECORD.num_updated_sketches = local_num_updated_sketches;
-    STATS_RECORD.num_updated_units = local_num_updated_units;
+    STATS_RECORD.num_updated_sketches += local_num_updated_sketches;
+    STATS_RECORD.num_updated_units += local_num_updated_units;
 
 }
 

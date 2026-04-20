@@ -40,7 +40,7 @@
 #define PIVOT_FILE "pivot.csv"
 // #define INPUT_PIVOT_FILE "input_pivot.csv"  // 作成済みのピボットを改良するときに指定
 #define PSMAP_PIVOT_FILE "psmap_pivot.csv"
-#define SMAP_PIVOT_FILE "smap_pivot.csv"
+//#define SMAP_PIVOT_FILE "smap_pivot.csv"
 #define PQBP_PIVOT_FILE "pqbp_pivot.csv"
 #define QPSMAP_FILE "sketch_wxx_QPSMAP_pyy.sm"
 #define BUCKET_FILE "pivot_range.bkt"
@@ -52,6 +52,8 @@
 #define ANSWER_3RD_FILE "query_zz.csv"
 #define SFTR_FILE "base_yy_xx.ftr"
 #define SEED 1 // random seed
+
+#define NARROW_SKETCH
 
 #define REFINE_AT_SKETCH_FILTERING
 
@@ -103,7 +105,7 @@
 #define NUM_CANDIDATES5 600
 
 //#define FILTERING_BY_SKETCH_ENUMERATION_HAMMING
-#define FILTERING_BY_SKETCH_ENUMERATION_C2N
+// #define FILTERING_BY_SKETCH_ENUMERATION_C2N
 //#define ALTERNATIVE_ENUMERATION
 //#define ALTERNATIVE_5
 #define WITH_ENUM_TABLE
@@ -175,7 +177,7 @@
 #define NUM_CANDIDATES_2ND_END  5
 #define NUM_CANDIDATES_2ND_STEP 1
 
-#define SCORE_P_1ST 1.0
+#define SCORE_P_1ST 1.5
 #define SCORE_P_2ND 1.0
 
 #define PRIORITY 0 // Hamming

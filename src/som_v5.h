@@ -315,9 +315,9 @@ typedef struct {
     #endif
 } learning_stats;
 
-#ifdef ENABLE_STATS
+//#ifdef ENABLE_STATS
 extern learning_stats STATS_RECORD;
-#endif
+//#endif
 
 // Map の滑らかさ等を見るための関数
 typedef struct {

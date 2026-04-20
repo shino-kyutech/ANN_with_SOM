@@ -53,7 +53,7 @@ BMU_BKT が与えられていれば，読込む（load_bmu_bkt）．
 #include "quick.h"
 #include "bit_op.h"
 #include "e_time.h"
-#include "som_v6.h"
+#include "som.h"
 
 int main(int argc, char *argv[])
 {

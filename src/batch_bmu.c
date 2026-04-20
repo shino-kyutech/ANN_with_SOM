@@ -8,7 +8,7 @@
 #include "ftr.h"
 #include "sketch.h"
 #include "e_time.h"
-#include "som_v6.h"
+#include "som.h"
 #include <float.h>
 
 typedef struct {

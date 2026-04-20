@@ -134,6 +134,10 @@ int main(int argc, char *argv[])
     build_bmu_bkt(bmu_idx, num_data, H * W, bmu_idx_sorted, bkt);
     fprintf(stderr, "build_bmu_bkt OK\n");
 
+    save_bmu_bkt(BMU_BKT_FILE, num_data, H * W, bmu_idx_sorted, bkt);
+    fprintf(stderr, "bmu_bkt saved in %s\n", BMU_BKT_FILE);
+
+    return 0;
     // 質問とその正解情報を準備する．
     int num_queries;
 	struct_dataset *ds_query = read_dataset_n(1, &qr_file);
@@ -233,9 +237,6 @@ int main(int argc, char *argv[])
     double search_cost = e_time(&tp1, &tp2);
     printf("Recall = %d (%.2lf%%), Cost = %.2lf (%.2lf (ms/q))\n", recall, 100.0 * recall / num_queries, search_cost, 1000.0 * search_cost / num_queries);
     print_stats();
-
-    save_bmu_bkt(BMU_BKT_FILE, num_data, H * W, bmu_idx_sorted, bkt);
-    fprintf(stderr, "bmu_bkt saved in %s\n", BMU_BKT_FILE);
 
     #ifdef PIVOT_FILE
     free_pivot(pivot);

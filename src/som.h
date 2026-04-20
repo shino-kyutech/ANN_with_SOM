@@ -78,7 +78,8 @@ typedef int distance_t;
     #define NUM_SEED_CANDIDATES 4
 #endif
 
-#define MIN_REFINEMENT_STEPS ((GRID_STRIDE_EFFECTIVE + 1) / 2)
+//#define MIN_REFINEMENT_STEPS ((GRID_STRIDE_EFFECTIVE + 1) / 2)
+#define MIN_REFINEMENT_STEPS 1
 
 #if REFINEMENT_STEPS == 0
     #define REFINEMENT_STEPS_EFFECTIVE 0
@@ -187,11 +188,15 @@ void copy_vec_to_uint8(ftr_element_type *u, vec_t v);
 #define DISTANCE_FOR_SOM(v1, v2, dim) distance(v1, v2, dim)
 #endif
 
+#ifdef INPUT_BMU_FILE
+extern bmu_result_t pre_true_bmu;
+#endif
+
 distance_t distance(const vec_t v1, const ftr_element_type *v2, int dim);
 double ea_distance(const vec_t v1, const ftr_element_type *v2, double limit, int dim);
 bmu_result_t select_bmu_naive(const som_t *som, ftr_element_type *input);
 bmu_result_t select_bmu(const som_t *som, ftr_element_type *input, int grid_stride, int num_seed_candidates, int refinement_steps);
-bmu_result_t select_bmu_by_from_seeds_and_refinement(
+bmu_result_t select_bmu_by_slide_refinement(
     const som_t *som, const ftr_element_type *input, 
     const answer_type candidates[], const int num_seed_candidates, 
     int refinement_steps, bmu_result_t *second_bmu
@@ -236,33 +241,76 @@ typedef struct {
     char is_unit;         // true = SOMユニット, false = 入力
 } graycode_with_id_t;
 
+typedef struct {
+unsigned long long *bittbl;
+int size;
+} visited_t;
+
+//  som_t *som;
+//  pivot_type *pivot;
+//  int batch_size;
+//  int grid_stride;
+//  int refinement_steps;
+//  int num_sorts;
+//  int num_around;
+//  int num_seeds;
+//  int num_stride_skipped_units;
+//  int candidate_buffer_size;
+//  kNN_buffer **knn;
+//  answer_type **candidates;
+//  graycode_with_id_t *graycode_of_units;
+//  graycode_with_id_t *graycode_of_input;
+//  visited_t **vtbl_pool;
+typedef struct {
+    som_t *som;
+    pivot_type *pivot;
+    int batch_size;                             // 一括処理する入力数
+    int grid_stride;                            // 最初にSOMのユニットを間引く間隔
+    int num_stride_skipped_units;               // 間引き後のユニット数
+    int num_sorts;                              // Graycodeフィルタリングで使用するGraycodeソートの本数
+    int num_around;                             // 各Graycodeソートから入力の前後いくつを候補にするかを指定．
+    int num_candidates_by_graycode_filtering;   // Graycodeフィルタリングで求める候補数
+    int num_candidates_by_priority_selection;   // Graycodeフィルタリングで求めた候補からスケッチフィルタリングで絞り込む候補数
+    int num_seeds;                              // スケッチフィルタリングで求めた候補に対して，ベクトル距離によって選択するSEED候補数
+    int refinement_steps;                       // SEED候補の周辺を精査するときの範囲（SEED候補の上下左右の範囲）
+    int num_threads;                            // スレッド数
+    answer_type **candidates;
+    graycode_with_id_t *graycode_of_units;
+    graycode_with_id_t *graycode_of_input;
+    visited_t **vtbl_pool;
+} work_for_bmu_selection_using_graycode_sort;
+
 sketch_type sketch_to_graycode(sketch_type sketch, int width, const unsigned char index_order[]);
 void shuffle_index_order(unsigned char index_order[], int width, int seed);
 int cmp_graycode_with_id_t(const void *a, const void *b);
-
-/*
-//    answer_type *buff;        // 候補ユニットの id（格子座標を1次元で表したもの）の配列
-//    int size;       // 配列の大きさ
-//    int num;        // 格納済み候補数
-typedef struct {
-    answer_type *buff;        // 候補ユニットの id（格子座標を1次元で表したもの）の配列
-    int size;       // 配列の大きさ
-    int num;        // 格納済み候補数
-} bmu_candidate_buffer_t;
-
-bmu_candidate_buffer_t *new_bmu_candidate_buffer(int size);
-void free_bmu_candidate_buffer(bmu_candidate_buffer_t *c);
-void correct_bmu_candidates_from_sorted_gray_code(graycode_with_id_t *arr, int n, bmu_candidate_buffer_t *candidates[]);
+void collect_bmu_candidates_from_sorted_gray_code(graycode_with_id_t *arr, int n, answer_type *candidates[], int sort_num, int num_around);
 void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
                           graycode_with_id_t *inputs, int num_inputs,
-                          int width, int num_mappings,
-                          bmu_candidate_buffer_t *candidates[]);
-*/
-void correct_bmu_candidates_from_sorted_gray_code(graycode_with_id_t *arr, int n, answer_type *candidates[], int sort_num);
-void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
-                          graycode_with_id_t *inputs, int num_inputs,
-                          int width, int num_mappings,
+                          int width, int num_mappings, int num_around,
                           answer_type *candidates[]);
+work_for_bmu_selection_using_graycode_sort *new_work_for_bmu_selection_using_graycode_sort(
+    som_t *som, 
+    pivot_type *pivot,
+    int batch_size, 
+    int grid_stride,
+    int num_sorts, 
+    int num_around, 
+    int num_candidates_by_priority_selection,
+    int num_seeds,
+    int refinement_steps,
+    int num_threads
+);
+
+// input のBMUをバッチ処理で求める．バッチサイズは，work->batch_size で指定する．
+// 入力数がバッチサイズより大きいときは，この関数内で，バッチ処理を繰り返して，BMUを求める．
+// 少ないときには，入力数をバッチサイズとして，複数回に分けて処理する．
+// 結果を受け取る配列 bmu は，入力数分の大きさ以上とすること．
+void select_bmu_using_graycode_sort(
+    const som_t *som, 
+    ftr_element_type *input[], const int num_input,
+    work_for_bmu_selection_using_graycode_sort *work, bmu_result_t bmu[]
+);
+
 // som に入力データをバッチ形式でマップする．
 // som: SOM
 // work: 入力を受け取るための作業域（合成データを作る）
@@ -270,7 +318,9 @@ void batch_bmu_candidates(graycode_with_id_t *units, int num_units,
 // pivot: スケッチフィルタリングを用いるときのピボット．使わないときは NULL
 void map_data_batch(som_t *som, work_for_mixing_data *w, int num_input, pivot_type *pivot);
 void map_data_batch_using_graycode_sort(som_t *som, work_for_mixing_data *work, int num_input, pivot_type *pivot);
-void map_dataset(som_t *som, struct_dataset *ds, pivot_type *pivot, int bmu_idx[], int grid_stride, int refinement_steps);
+void map_dataset(som_t *som, struct_dataset *ds, pivot_type *pivot, int bmu_idx[], int batch_size, 
+    int grid_stride, int refinement_steps, int num_candidates_by_graycode_filtering, int num_seed_candidates, int num_sorts, int num_around
+);
 void map_dataset_from_ftr_file(som_t *som, int num_ftr_files, char *ftr_filename[], pivot_type *pivot, int bmu_idx[], int grid_stride, int refinement_steps);
 void make_sketch_of_dataset(struct_multi_ftr *mf, pivot_type *pivot, sketch_type sketch[]);
 void save_sketch(char *sketch_file, sketch_type sketch[], int num_data);
@@ -318,6 +368,8 @@ typedef struct {
     int true_bmu_selected_within_refinement_steps_by_sketch;   // sketch filteringで真のbmuが REFINEMENT_STEPS 以内に選ばれた回数
     int true_bmu_correctly_selected;             // 真のbmuが選ばれた回数（補正後も含む）
     double cost_bmu, cost_filtering, cost_priority, cost_update;    // bmu 選択コスト，フィルタリングコスト，priority コスト，update コスト
+    double cost_seed_selection, cost_slide_refinement;
+    long long num_visited_units_at_slide_refinement; 
     #ifdef MEASURE_TE
     #define MAX_TE_DIST 128
     int te_errors;
@@ -351,11 +403,6 @@ void print_unit_length_stats(som_t *som);
 
 void print_bmu_histogram_bar(som_t *som, int bins);
 
-typedef struct {
-unsigned long long *bittbl;
-int size;
-} visited_t;
-
 visited_t *new_visited_table(int size);
 void free_visited_table(visited_t *vtbl);
 
@@ -371,3 +418,6 @@ void save_bmu_bkt(const char *filename, int num_data, int num_units, const int *
 void load_bmu_bkt(const char *filename, int expected_num_data, int expected_num_units, int *bmu_idx_sorted, int *bkt);
 void get_bmu_bkt_header(const char *filename, int *num_data, int *num_units);
 void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]);
+
+void save_bmu(const char *filename, bmu_result_t bmu_buff[], int num_data, int w_min, int w_max, int mix_mode, int seed);
+void load_bmu(const char *filename, bmu_result_t bmu_buff[], int num_data, int w_min, int w_max, int mix_mode, int seed);
