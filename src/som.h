@@ -357,13 +357,14 @@ void print_som_info_selected(som_info_t *som_info, int size_x, int size_y);
 typedef struct {
     SOMStage schedule;                      // スケジュール（エポック数，入力数，初期学習率，初期シグマ）
     int num_units;                          // 総ユニット数（grid_x * grid_y）
-    int num_updated_units;                 // 学習時に更新されたユニット数，スケッチ数
-    int num_updated_sketches;              // 学習時に更新されたユニット数，スケッチ数
+    int num_updated_units;                  // 学習時に更新されたユニット数，スケッチ数
+    long long num_updated_sketches;         // 学習時に更新されたユニット数，スケッチ数
     double sum_qe, sum2_qe;                 // input と bmu の距離と2乗の総和（平均と標準偏差を求めるため）
     int num_live_units;                     // live ユニット数（総ユニット数からこれを引けば，dead ユニット数が求められる．
     int enable_distance_computation_count;  // これが 1 のときに，距離計算回数をカウントする．
     atomic_size_t distance_computation_count;         // 距離計算回数
     long long priority_computation_count;   // Priority（スケッチによる射影距離）計算回数
+    long long sketch_computation_count;     // スケッチを計算した回数
     int true_bmu_correctly_selected_by_sketch;   // sketch filteringで真のbmuが選ばれた回数（8近傍補正前）
     int true_bmu_selected_within_refinement_steps_by_sketch;   // sketch filteringで真のbmuが REFINEMENT_STEPS 以内に選ばれた回数
     int true_bmu_correctly_selected;             // 真のbmuが選ばれた回数（補正後も含む）

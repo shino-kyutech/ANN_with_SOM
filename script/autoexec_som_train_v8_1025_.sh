@@ -19,43 +19,56 @@
 #18. num_thread     = number of threads
 #19. halfway        = 0 or 1 -> normal sigma decay, 2 -> sigma decay halfway stop, 3 -> one 3rd ...
 #20. normalize      = 0 -> without normalization
-ds=MNIST
-nf=5
-w1=1
+ds=PUBMED23
+nf=23
+w1=0
 w2=5
 sd=123
 som=NONE.som
 info=NONE.info
 sc=schedule_base.h
-ns=8
-pv=sketch_som_w63
+ns=7
+pv=sketch_som_w30
 nk=300
-num_seed=6
+num_seed=8
 gs=5
 rs=3
 mode=0
-outsom=NONE.som
+outsom=${ds}_${pv}_g_${gs}_n_${num_seed}_s_g{rs}.som
 outinfo=NONE.info
 nt=8
 hw=0
 nm=0
 
-som_dir=/mnt/ssd/MNIST/som
+som_dir=/mnt/ssd/PUBMED23/som
 # naive
 #./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 7 NONE.pv 100 2 0 0 0 $som_dir/MNIST_513_base_naive.som NONE.info 8 0 0
 
-# GS+SR
-echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 NONE.pv 100 6 5 3 0 $som_dir/MNIST_1025_base_base.som NONE.info 8 0 0
-./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 NONE.pv 100 6 5 3 0 $som_dir/MNIST_1025_base_base.som NONE.info 8 0 0
+# GS-BMU
+pv=NONE.pv
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0
 
-# ANN-BMU-1
-echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 300 10 5 3 0 $som_dir/MNIST_513_base_ann1.som NONE.info 8 0 0
-./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 300 20 5 3 0 $som_dir/MNIST_513_base_ann1.som NONE.info 8 0 0
+# GS-BMU-2
+gs=10
+num_seed=3
+rs=5
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0
 
-# ANN-BMU-2
-echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 150 2 5 2 0 $som_dir/MNIST_513_base_ann2.som NONE.info 8 0 0
-./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 150 2 5 2 0 $som_dir/MNIST_513_base_ann2.som NONE.info 8 0 0
+# GS-BMU-3
+num_seed=2
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0
+
+# SK-BMU
+pv=shetch_som_w30
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0
+
+# SK-BMU-2
+nk=150
+gs=5
+num_seed=2
+rs=2
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0
 
 # ANN-BMU-3
-echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 50 2 5 2 0 $som_dir/MNIST_513_base_ann3.som NONE.info 8 0 0
-./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 8 sketch_som_w30 50 2 5 2 0 $som_dir/MNIST_513_base_ann3.som NONE.info 8 0 0
+nk=50
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 NONE.pv $nk $num_seed $gs $rs 0 $som_dir/${out_som} NONE.info 8 0 0

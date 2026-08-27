@@ -6,9 +6,13 @@
 *.txt
 *.out
 *.csv
+*.xlsx
 *.ppm
 *.png
 *.som
+*.bmu
+*.pdf
+*.pptx
 !batch
 !batch/*.txt
 !df_parameters_w21_p192_1bit.txt

@@ -40,10 +40,31 @@ nt=8
 hw=0
 nm=0
 
+#    95\% & GS-BMU&	8&	10&	4&	 & 1.03 \\
+#    95\% & SK-BMU&	5&	6&	3&	300 & 0.36 \\
 som_dir=/mnt/ssd/MNIST/som
 # naive
 #./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 7 NONE.pv 100 2 0 0 0 $som_dir/MNIST_513_base_naive.som NONE.info 8 0 0
+# GS-BMU & SK-BMU
+gs=8
+num_seed=10
+rs=4
+pv=NONE.pv
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 $pv $nk $num_seed $gs $rs 0 NONE.som NONE.info 8 0 0
 
+gs=5
+num_seed=6
+rs=3
+nk=300
+pv=sketch_som_w30
+./som_train_v8.sh $ds $nf $w1 $w2 123 NONE.som NONE.info schedule_base.h 7 $pv $nk $num_seed $gs $rs 0 NONE.som NONE.info 8 0 0
+
+exit
+
+# GS-BMU
+echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_tiny.h 7 NONE.pv 100 2 10 5 0 NONE.som NONE.info 8 0 0
+./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_tiny.h 7 sketch_som_w30 500 2 5 2 0 NONE.som NONE.info 8 0 0
+exit
 # GS+SR
 #echo ./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 7 sketch_som_w30 100 6 5 3 1 NONE.som NONE.info 8 0 0
 #./som_train_v8.sh MNIST 5 1 5 123 NONE.som NONE.info schedule_base.h 7 sketch_som_w30 100 6 5 3 1 NONE.som NONE.info 8 0 0

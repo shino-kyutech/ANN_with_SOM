@@ -29,6 +29,7 @@ void reset_stats(SOMStage schedule, int grid_x, int grid_y) {
     STATS_RECORD.enable_distance_computation_count = 0;
     STATS_RECORD.distance_computation_count = 0;
     STATS_RECORD.priority_computation_count = 0;
+    STATS_RECORD.sketch_computation_count = 0;
     STATS_RECORD.true_bmu_correctly_selected = 0;
     STATS_RECORD.true_bmu_correctly_selected_by_sketch = 0;
     STATS_RECORD.true_bmu_selected_within_refinement_steps_by_sketch = 0;
@@ -55,9 +56,11 @@ void print_stats(void) {
     int num_inputs = STATS_RECORD.schedule.num_inputs;
     int bmu_count = epochs * num_inputs;
     int num_updated_units = STATS_RECORD.num_updated_units;
-    int num_updated_sketches = STATS_RECORD.num_updated_sketches;
-    printf("number of updates units = %d (%.2lf), number of updated sketches = %d (%.2lf)\n", 
-            num_updated_units, (double)num_updated_units / bmu_count, num_updated_sketches, (double)num_updated_sketches / bmu_count);
+    long long num_updated_sketches = STATS_RECORD.num_updated_sketches;
+    long long sketch_computation_count = STATS_RECORD.sketch_computation_count;
+    printf("number of updates units = %d (%.2lf / bmu), ", num_updated_units, (double)num_updated_units / bmu_count);
+    printf("number of sketch computation = %lld (%.2lf / bmu), ", sketch_computation_count, (double)sketch_computation_count / bmu_count);
+    printf("number of updated sketches = %lld (%.2lf / bmu)\n", num_updated_sketches, (double)num_updated_sketches / bmu_count);
     double ave_qe = STATS_RECORD.sum_qe / bmu_count;
     double std_qe = sqrt(fabs(STATS_RECORD.sum2_qe / bmu_count - ave_qe * ave_qe));
     int num_units = STATS_RECORD.num_units;
@@ -112,8 +115,15 @@ void print_stats(void) {
     #else
     int nt = 1;
     #endif
-    printf("# %s, %d, %d, %d, %d, %d, %.4lf, %.4lf, %.4lf, %.4lf, %.4lf, %d\n", 
-        method, nt, 
+    #if SOM_DATA_TYPE == DATA_DOUBLE
+    char *dt = "double";
+    #elif SOM_DATA_TYPE == DATA_FLOAT
+    char *dt = "float";
+    #else
+    char *dt = "char";
+    #endif
+    printf("# %s, %6s, %d, %d, %d, %d, %d, %.4lf, %.4lf, %.4lf, %.4lf, %.4lf, %d\n", 
+        method, dt, nt, 
         GRID_STRIDE_EFFECTIVE, num_k, NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE,
         100.0 * true_bmu_correctly_selected / bmu_count, 
         1000.0 * STATS_RECORD.cost_bmu / bmu_count, 
@@ -871,7 +881,7 @@ bmu_result_t select_bmu_by_slide_refinement(
         if(candidates[c].data_num != -1) { SET_VISITED(vtbl, candidates[c].data_num); }
     }
     #ifdef ENABLE_STATS
-    int num_visited = 0;
+    long long num_visited = 0;
     #endif
     for(int c = 0; c < num_seed_candidates; c++) {
         if(candidates[c].data_num < 0) continue; // 上で求めているので，この判定は不要．というより，ここでcontinueとなるときは，ちゃんと動かないはず．
@@ -1249,6 +1259,8 @@ void select_candidates_by_sketch_filtering(
     int refinement_steps, bmu_result_t true_bmu) 
 {
     // input を質問とする priority 計算の準備
+    struct timespec tp1, tp2;
+    clock_gettime(CLOCK_METHOD, &tp1);
     struct_query_sketch qs;
     static query_type query = {.query_num = 0, .ftr = NULL};
     query.query_num++;
@@ -1259,9 +1271,11 @@ void select_candidates_by_sketch_filtering(
     set_query_sketch(&qs, &query, pivot);
     #endif
 
+    #ifdef ENABLE_STATS
+    // set_query_sketch_p または set_query_sketch では，PJT_DIM 回ベクトル距離計算を行っている．
+    STATS_RECORD.distance_computation_count += PJT_DIM;
+    #endif
     // スケッチを用いた非対称距離によって上位 target_num_candidates 個を選ぶ．
-    struct timespec tp1, tp2;
-    clock_gettime(CLOCK_METHOD, &tp1);
     #ifdef FILTERING_BY_SKETCH_ENUMERATION_C2N
         // 列挙法を用いる．
         static interval_list *ivl = NULL;
@@ -1326,6 +1340,7 @@ void select_candidates_by_sketch_filtering(
     STATS_RECORD.cost_filtering += e_time(&tp1, &tp2);
     #endif
 
+    /*
     // 念のため，候補に重複がないかをチェック
     for(int c = 0; c < num_candidates - 1; c++) {
         int idx = candidates[c].data_num;
@@ -1336,6 +1351,7 @@ void select_candidates_by_sketch_filtering(
             }
         }
     }
+    */
 
     // スケッチフィルタリングで求めたBMU候補内に真のBMUが含まれているかどうかを調べる．
     #if defined(ENABLE_STATS)
@@ -1471,6 +1487,11 @@ bmu_result_t select_bmu_by_sketch(
 
     #ifndef REFINE_AT_SKETCH_FILTERING
     // 実距離によって，上位 num_seed_candidates 個を選ぶ．
+    static int f1 = 1;
+    if(f1) {
+        fprintf(stderr, "select_seed_candidates: g = %d, k = %d, n = %d, s = %d\n", grid_stride, num_candidates, num_seed_candidates, refinement_steps);
+        f1=0;
+    }
     select_seed_candidates(som, input, candidates, num_candidates, num_seed_candidates);
     #else
     // この部分の実装は意味不明？
@@ -1688,20 +1709,33 @@ void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double et
             #ifdef NORMALIZE_UNIT_WEIGHTS
             normalize_unit_weight(WEIGHT_OF(som, y, x), before);
             #endif
+
+#define PRE_Q
             if(pivot != NULL) {
-                // スケッチを更新する．（weightの変化が微小で，uint8 の重みとして変化していないかもしれないが，さほどコストは大きくないので，更新?）
-                #if SOM_DATA_TYPE == DATA_DOUBLE
-                sketch_type sk = data_to_sketch_double(WEIGHT_OF(som, y, x), pivot);
-                #elif SOM_DATA_TYPE == DATA_FLOAT
-                sketch_type sk = data_to_sketch_float(WEIGHT_OF(som, y, x), pivot);
-                #elif SOM_DATA_TYPE == DATA_UINT8
-                sketch_type sk = data_to_sketch(WEIGHT_OF(som, y, x), pivot);
-                #endif
-                if(sk != SKETCH_OF(som, y, x)) {
-                    SKETCH_OF(som, y, x) = sk;
-                    #ifdef ENABLE_STATS
-                    STATS_RECORD.num_updated_sketches++;
+                if(x % GRID_STRIDE_EFFECTIVE == 0 && y % GRID_STRIDE_EFFECTIVE == 0) { 
+                    // スケッチを更新する．（weightの変化が微小で，uint8 の重みとして変化していないかもしれないが，さほどコストは大きくないので，更新?）
+                    #if SOM_DATA_TYPE == DATA_DOUBLE
+                    sketch_type sk = data_to_sketch_double(WEIGHT_OF(som, y, x), pivot);
+                    #elif SOM_DATA_TYPE == DATA_FLOAT
+                    #ifdef PRE_Q
+                    ftr_element_type qo[FTR_DIM];
+                    for(int i = 0; i < FTR_DIM; i++) {
+                        qo[i] = (int)WEIGHT_OF(som, y, x)[i];
+                    }
+                    sketch_type sk = data_to_sketch(qo, pivot);
+                    #else
+                    sketch_type sk = data_to_sketch_float(WEIGHT_OF(som, y, x), pivot);
                     #endif
+                    #elif SOM_DATA_TYPE == DATA_UINT8
+                    sketch_type sk = data_to_sketch(WEIGHT_OF(som, y, x), pivot);
+                    #endif
+                    STATS_RECORD.sketch_computation_count++;
+                    if(sk != SKETCH_OF(som, y, x)) {
+                        SKETCH_OF(som, y, x) = sk;
+                        #ifdef ENABLE_STATS
+                        STATS_RECORD.num_updated_sketches++;
+                        #endif
+                    }
                 }
             }
             #ifdef ENABLE_STATS

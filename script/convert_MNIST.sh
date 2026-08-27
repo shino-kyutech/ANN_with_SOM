@@ -17,7 +17,7 @@ cflags="$cflags -DFTR_ARRANGEMENT_ASIS"
 cflags="$cflags -DSEQUENTIAL_FILTERING"
 cflags="$cflags -DPARTITION_TYPE_GHP"
 
-gcc $cflags ../src/convert_MNIST_idx_to_ftr.c ../src/ftr.c ../src/e_time.c -o convert_MNIST_idx_to_ftr
+gcc $cflags ../src/convert_MNIST_idx_to_ftr.c ../src/ftr.c ../src/e_time.c ../src/rng.c -o convert_MNIST_idx_to_ftr
 if [ $? == 1 ] ; then
 exit 1
 fi
