@@ -21,7 +21,8 @@ source ../src/set_directory.sh SSD $dataset
 
 ulimit -Sn 4000
 
-cflags="-O3 -Wall -Wno-strict-overflow"
+cflags="-O3 -Wall -Wno-strict-overflow -ffunction-sections -fdata-sections -Wl,--gc-sections"
+
 cflags="$cflags -DPARALLEL_ENUM=0"
 cflags="$cflags -DPARA_ENUM_INF=0"
 

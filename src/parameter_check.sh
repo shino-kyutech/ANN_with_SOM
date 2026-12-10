@@ -12,7 +12,7 @@ num_args=$#
 num_params=$((${#param_lines[@]}-1))
 
 if [ "$num_args" -ne "$num_params" ]; then
-    echo "パラメタの数が正しくありません（$num_params 個必要です）:"
+    echo "パラメタの数 ($num_args) が正しくありません（$num_params 個必要です）:"
     for i in "${!param_lines[@]}"; do
         if [ $i -eq 0 ] ; then
         echo "${param_lines[i]}"

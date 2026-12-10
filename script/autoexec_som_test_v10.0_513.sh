@@ -1,0 +1,19 @@
+#!/bin/bash
+pivot=sketch_som_w30
+som=/mnt/ssd/MNIST/som/MNIST_513_base_base.som
+bmu=/mnt/ssd/MNIST/bmu/gt_513_base_base.bmu
+#som=/mnt/ssd/MNIST/som/MNIST_sketch_som_w30_g_5_n_8_s_3_k_500_4097_add_tiny.som
+#bmu=/mnt/ssd/MNIST/bmu/MNIST_sketch_som_w30_g_5_n_8_s_3_k_500_4097_add_tiny_gt_100.bmu
+info=NONE.info
+ppm=NONE.ppm
+num_input=10000
+nk=0
+ns=20
+nt=8
+g=-128
+rs=1
+mode=0
+batch=0
+coverage=0
+./som_test_v10.0.sh MNIST 0 5 $num_input 1 5 0 222 $som $info $info $ppm $ppm $pivot  0 $nk $ns 4 0   1 0 150 20 $g      $rs      NONE.bmu $bmu $nt $coverage
+exit

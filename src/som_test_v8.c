@@ -108,11 +108,14 @@ int main(int argc, char *argv[]) {
     load_bmu(INPUT_BMU_FILE, input_bmu, NUM_TEST, W1_MIN, W1_MAX, MIX_MODE, SEED);
     #endif
 
+    pivot_type *pivot = NULL;
+    int num_k = 0;
     #ifdef PIVOT_FILE
+        num_k = NUM_K_FOR_BMU;
         #if defined(PARTITION_TYPE_QBP)
-        pivot_type *pivot = new_pivot(QBP);
+        pivot = new_pivot(QBP);
         #elif defined(PARTITION_TYPE_PQBP)
-        pivot_type *pivot = new_pivot(PQBP);
+        pivot = new_pivot(PQBP);
         #endif
         read_pivot(PIVOT_FILE, pivot);
         fprintf(stderr, "read pivot OK\n");
@@ -184,11 +187,15 @@ int main(int argc, char *argv[]) {
             #ifdef INPUT_BMU_FILE
             pre_true_bmu = input_bmu[i];
             #endif
-            #ifdef PIVOT_FILE
-            bmu_result_t bmu = select_bmu_by_sketch(som, synthetic_ftr_id->ftr, pivot, GRID_STRIDE_EFFECTIVE, NUM_K_FOR_BMU, NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE);
-            #else
-            bmu_result_t bmu = select_bmu(som, synthetic_ftr_id->ftr, GRID_STRIDE_EFFECTIVE, NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE);
-            #endif
+            bmu_result_t bmu;
+            if(GRID_STRIDE_EFFECTIVE < -1) {
+                bmu = select_bmu_by_shrinking_grid_stride(som, synthetic_ftr_id->ftr, i, - GRID_STRIDE_EFFECTIVE, 
+                    NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE, pivot, num_k);
+            } else if(pivot != NULL) {
+                bmu = select_bmu_by_sketch(som, synthetic_ftr_id->ftr, pivot, GRID_STRIDE_EFFECTIVE, num_k, NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE);
+            } else {
+                bmu = select_bmu(som, synthetic_ftr_id->ftr, GRID_STRIDE_EFFECTIVE, NUM_SEED_CANDIDATES, REFINEMENT_STEPS_EFFECTIVE);
+            }
             clock_gettime(CLOCK_METHOD, &tp4);
             STATS_RECORD.cost_bmu += e_time(&tp3, &tp4);
             #ifdef OUTPUT_BMU_FILE

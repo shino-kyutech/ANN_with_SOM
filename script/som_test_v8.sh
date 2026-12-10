@@ -149,6 +149,7 @@ fi
 
 #cflags="-O3 -Wall -Wno-strict-overflow"
 cflags="$cflags -DCOMPILE_TIME"
+cflags="$cflags -DMEMORY_LIMIT=676e8"
 cflags="$cflags -D${dataset}"
 cflags="$cflags -DWITH_TIE_CARE"
 cflags="$cflags -DFTR_ON_SECONDARY_MEMORY"

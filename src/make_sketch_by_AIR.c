@@ -73,7 +73,6 @@ int main(int argc, char *argv[])
 	#endif
 
 #ifdef QBP_ONLY
-xyz=0;
 	fprintf(stderr, "select_pivot_QBP ... \n");
 	select_pivot_QBP(work, nt);
 	fprintf(stderr, "select_pivot_QBP - DONE\n");

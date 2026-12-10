@@ -45,7 +45,7 @@ int main(int argc, char *argv[]) {
 	fwrite(&header, 1, sizeof(ftr_header_type), fp);  // ヘッダ情報を書き出す
 
     struct_ftr_id ftr_id;
-    #ifdef MINIST
+    #ifdef MNIST
     ftr_id.data_id.label = 0;
     #endif
     int data_num = 10000000;
@@ -69,5 +69,3 @@ int main(int argc, char *argv[]) {
 
     return 0;
 }
-
-

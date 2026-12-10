@@ -1,3 +1,15 @@
+// v9: 追加学習時にサイズ拡張ができるようにする．
+//   訓練済みSOMから，サイズを読み取り，訓練再開ステージ (0, 1, ... ) を決定
+//   終了ステージは，パラメータで指定する（元のステージ数のパラメータを流用）
+// v8: バージョン統合後ライブラリ som.h, som.c に対応
+// v5: DEEP1BおよびPUBMED23に対応
+// v4: 学習済みSOMを読込んで追加学習させる機能を追加
+//    学習済みSOMは，uint8の重みベクトルで保存している．
+//    読込むときには，SOOM_DATA_TYPE で指定した型の重みベクトルに変換して使用する．
+//    学習時には，float または double の重みを指定すること．
+//    マクロ定数で，保存済み SOM が格納されたファイル名を INPUT_SOM_FILE で与える．
+//    追加学習時には，サイズ拡張は行わないで，1ステージのみ実施する．
+//    そのスケジュールは，.h で与えたもののでステージ番号 NUM_STAGES（0 から数える）で指定する．
 // v3: 学習中は，doubleかfloatの重みベクトルのみを使用し，
 //     スケッチを求めるための uint8 の重みベクトルを保持しない．
 // 学習を関数化する．
@@ -25,7 +37,7 @@
 #include "rng.h"
 #include "ftr.h"
 #include "e_time.h"
-#include "som_v3.h"
+#include "som.h"
 #include "sketch.h"
 #include SCHEDULE_FILE
 
@@ -40,10 +52,16 @@ int main(int argc, char *argv[]) {
 	char **ftr_filename = argv + 1;
 	struct_dataset *ds_train;
 	ds_train = read_dataset_n(num_ftr_files, ftr_filename);
-    fprintf(stderr, "read dataset for train OK: %s, ... , %s, total number of train dataset(s) = %d\n", ftr_filename[0], ftr_filename[num_ftr_files - 2], ds_train->num_data);
+    fprintf(stderr, "read dataset for train OK: %s, ... , %s, total number of train dataset(s) = %d\n", ftr_filename[0], ftr_filename[num_ftr_files - 1], ds_train->num_data);
+    #ifdef MNIST
     // ラベル別に参照できるように ref_list を作る．
     ref_list *ds_label_ref = make_label_reference(ds_train);
     fprintf(stderr, "make_label_reference for dataset OK\n");
+    #else
+    // ラベル情報がないデータセットでは ref_list を NULL にする．
+    ref_list *ds_label_ref = NULL;
+    fprintf(stderr, "make_label_reference is set to be NULL\n");
+    #endif
 
     #ifdef PIVOT_FILE
         // ピボット読込み
@@ -57,7 +75,13 @@ int main(int argc, char *argv[]) {
     #endif
     pivot_type *piv = NULL;     // 使用するときに pivot を代入する．
 
-//    struct timespec tp1, tp2;
+    // ANN-BMU のパラメータ
+    printf("   NUM_K_FOR_BMU = %d, GRID_STRIDE = %d, GRID_STRIDE_EFFECTIVE = %d, REFINEMENT_STEPS = %d, REFINEMENT_STEPS_EFFECTIVE = %d, NUM_SEED_CANDIDATES = %d\n", 
+                NUM_K_FOR_BMU, GRID_STRIDE, GRID_STRIDE_EFFECTIVE, REFINEMENT_STEPS, REFINEMENT_STEPS_EFFECTIVE, NUM_SEED_CANDIDATES);
+    int grid_stride = GRID_STRIDE_EFFECTIVE;
+    int num_candidates_by_filtering = NUM_K_FOR_BMU;
+    int num_seeds = NUM_SEED_CANDIDATES;
+    int refinement_steps = REFINEMENT_STEPS_EFFECTIVE;
 
     #if SOM_DATA_TYPE == DATA_DOUBLE
     fprintf(stderr, "SOM_DATA_TYPE = double, sizeof(som_data_t) = %lu\n", sizeof(som_data_t));
@@ -69,10 +93,30 @@ int main(int argc, char *argv[]) {
     #error "Unknown SOM_DATA_TYPE"
     #endif
 
-    // SOM初期化
-    int grid_x = 9, grid_y = 9;
-    som_t *som = new_som(grid_x, grid_y);
-    init_som(ds_train, som);
+    // 学習済み SOM を使用するかどうかに応じて，som を準備する．
+    int grid_x, grid_y;
+
+    #ifdef INPUT_SOM_FILE
+        // 作成済み SOM を読み込んで追加学習する．
+        fprintf(stderr, "load som ... ");
+        struct timespec tp1, tp2;
+        clock_gettime(CLOCK_METHOD, &tp1);
+        som_t *som = new_som(0, 0); // weight と info は割り当てない．
+        load_som_weight(INPUT_SOM_FILE, som); // ファイルから読み込むときに，weight は割り当てる．
+        #ifdef INPUT_SOM_INFO_FILE
+        load_som_info(INPUT_SOM_INFO_FILE, som);
+        #else
+        new_som_info(som);
+        #endif
+        grid_x = som->grid_x; grid_y = som->grid_y;
+        clock_gettime(CLOCK_METHOD, &tp2);
+        fprintf(stderr, "done in %.4lf sec.\n", e_time(&tp1, &tp2));
+    #else
+        // SOM初期化
+        grid_x = 9, grid_y = 9;
+        som_t *som = new_som(grid_x, grid_y);
+        init_som(ds_train, som);
+    #endif
 
     // 合成データを使う準備をする．合成比は，固定しないで，ある範囲でランダムに選ぶようにした方がよい．
     // 固定合成比とするには，W1_MIN = W1_MAX とすればよい．
@@ -87,26 +131,46 @@ int main(int argc, char *argv[]) {
 // - 更新不要は h*eta が小さい場合スキップ
 // ============================
 
+    // num_stages = スケジュールファイル（.h）に定義されているステージ数．
     #ifdef NUM_STAGES
     if(NUM_STAGES < num_stages) num_stages = NUM_STAGES;
     #endif
 
-    rng_t rng_state;
-    rng_seed(&rng_state, (SEED + 1) * (SEED + 3)); // 乱数器（合成データとは，独立）
-    #ifdef PIVOT_FILE
-    int switch_ANN_at = 3; // ここのステージで ANN-BMU 選択に切り替える
+    // 新規学習のときは，Stage 0, Stage 1, ... , で num_stages 個のステージを実行する．
+    int start_stage = 0, final_stage = num_stages - 1;
+    #ifdef INPUT_SOM_FILE
+        // 追加学習のときは，読み込んだSOMを訓練したときの最終ステージから学習を再開する．
+        // 実行するステージは，その最終ステージから始めて，NUM_STAGES - 1 ステージまで．（つまり，NUM_STAGESは，前提で訓練した総ステージ数）
+        start_stage = -1;
+        for(int n = grid_x - 1; n > 0; n >>= 1) {
+            start_stage++;
+        }
+        start_stage -= 3;
     #endif
-//    learning_stats log_stats = {0};
+    fprintf(stderr, "start_stage = %d, final_stage = %d\n", start_stage, final_stage);
+
+    rng_t rng_state;
+    rng_seed(&rng_state, (SEED + start_stage + 1) * (SEED + start_stage + 3)); // 乱数器（合成データとは，独立）
+    #ifdef PIVOT_FILE
+    int switch_ANN_at = 4; // ここのステージで ANN-BMU 選択に切り替える
+    #endif
+//  learning_stats log_stats = {0};
 
     double total_cost_bmu = 0, total_cost_update = 0;  // BMU 選択コスト，周辺ユニットの更新コストの合計
-    for(int stage = 0; stage < num_stages; stage++) {
-        if(stage > 0) {
+    printf("start stage = %d, final stage = %d\n", start_stage, final_stage);
+    for(int stage = start_stage; stage <= final_stage; stage++) {
+        // start_stage では expand はしない（新規学習では stage 0，追加学習時は再開ステージ）
+        // start_stage 以外では expand する
+        if(stage > start_stage) {
             // 前段階の SOM から拡張．スケッチを持っているときは，expand_som で開放する．
             expand_som(som);
             // 大きくなっているので，再設定
             grid_x = som->grid_x; grid_y = som->grid_y;
-            #ifdef PIVOT_FILE
-            // swithc_ANN_at ステージ以降は，weight を uint8 で表した compact_som を使って，スケッチによって BMU 選択を行う．
+        }
+        if(schedule[stage].epochs == 0) continue;
+        // スケッチが必要な場合はスケッチを計算する
+        #ifdef PIVOT_FILE
+            // swithc_ANN_at ステージ以降は，weight を uint8 で表した compact_som を使って，スケッチによって BMU 選択を行う．(???)
             if(stage >= switch_ANN_at) {
                 piv = pivot;
                 // SOM ユニットのスケッチを求める（拡張前のスケッチも再計算するが，重複は4分の1程度なので，とりあえず放置）
@@ -123,21 +187,23 @@ int main(int argc, char *argv[]) {
                     }
                 }
             }
-            #endif
-        }
+        #endif
+
         printf("=== Stage %d: size = (%d, %d)\n", stage, grid_x, grid_y);
         Stats st = compute_neighbor_stats(som->weight, grid_y, grid_x);
+        printf("Before: "); print_neighbor_stats(&st);
         #ifdef PIVOT_FILE
         if(stage >= switch_ANN_at)
-            printf("   NUM_K_FOR_BMU = %d, GRID_STRIDE = %d, GRID_STRIDE_EFFECTIVE = %d, REFINEMENT_STEPS = %d, REFINEMENT_STEPS_EFFECTIVE = %d\n", 
-                NUM_K_FOR_BMU, GRID_STRIDE, GRID_STRIDE_EFFECTIVE, REFINEMENT_STEPS, REFINEMENT_STEPS_EFFECTIVE);
+            printf("   NUM_K_FOR_BMU = %d, GRID_STRIDE = %d, GRID_STRIDE_EFFECTIVE = %d, NUM_SEED_CAODIDATES = %d, REFINEMENT_STEPS = %d, REFINEMENT_STEPS_EFFECTIVE = %d\n", 
+                NUM_K_FOR_BMU, GRID_STRIDE, GRID_STRIDE_EFFECTIVE, NUM_SEED_CANDIDATES, REFINEMENT_STEPS, REFINEMENT_STEPS_EFFECTIVE);
         #endif
         use_system("VmSize");
-        som_train(som, work_train, &rng_state, piv, schedule[stage]);
+        som_train(som, work_train, &rng_state, piv, schedule[stage], grid_stride, num_candidates_by_filtering, num_seeds, refinement_steps);
         print_stats();
+        print_som_info(som);
         Stats st2 = compute_neighbor_stats(som->weight, grid_y, grid_x);
-        printf("Before: "); print_neighbor_stats(&st);
         printf("After:  "); print_neighbor_stats(&st2);
+        print_unit_length_stats(som);
         total_cost_bmu += STATS_RECORD.cost_bmu;
         total_cost_update += STATS_RECORD.cost_update;
     }
@@ -147,7 +213,16 @@ int main(int argc, char *argv[]) {
     #ifdef OUTPUT_SOM_FILE
     save_som_weight(OUTPUT_SOM_FILE, som);
     #endif
+    #ifdef OUTPUT_SOM_INFO_FILE
+    save_som_info(OUTPUT_SOM_INFO_FILE, som);
+    #endif
 
+    free_work_for_mixing_data(work_train);
+    free_som(som);
+    #ifdef PIVOT_FILE
+    free_pivot(pivot);
+    #endif
+    free_dataset(ds_train);
     return 0;
 }
 

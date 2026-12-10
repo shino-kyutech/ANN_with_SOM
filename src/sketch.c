@@ -6238,20 +6238,6 @@ int partition_by_pivot_answer(answer_type ans[], int i, int j, dist_type piv)
    } while(left <= right);
    return left;
 }
-/*
-void insertion_sort_answer(answer_type data[], int n)
-{
-	int i, j;
-	answer_type temp;
-	for (i = 1; i < n; i++) {
-		temp = data[i];
-		for (j = i; j > 0 && comp_answer(&data[j-1], &temp) > 0; j--) {
-			data[j] = data[j - 1];
-		}
-		data[j] = temp;
-	}
-}
-*/
 
 void quick_sort_answer(answer_type ans[], int i, int j)
 {
@@ -6827,7 +6813,7 @@ kNN_buffer *new_kNN_buffer(int k)
 	b->k = k;
 	b->size = (k * KNN_BUFFER_FACTOR < MIN_OF_KNN_BUFFER_SIZE ? MIN_OF_KNN_BUFFER_SIZE : k * KNN_BUFFER_FACTOR);
 	b->buff = MALLOC(sizeof(answer_type) * b->size); 
-	if(b == NULL) {return b;}
+	if(b->buff == NULL) {return b;}
 	b->num = 0;
 	b->k_nearest = INT_MAX;
 	return b;

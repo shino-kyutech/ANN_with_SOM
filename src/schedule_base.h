@@ -8,5 +8,6 @@ SOMStage schedule[] = {
     {.epochs = 3200, .num_inputs = 257, .eta0 = 0.08, .sigma0 = 3.0},  // 257×257 {3200, 0.08, 9.0}（仕上げ） のsigma0を3分の1
     {.epochs = 6400, .num_inputs = 513, .eta0 = 0.05, .sigma0 = 2.5},  // 513×513
     {.epochs = 12800, .num_inputs = 1025, .eta0 = 0.03, .sigma0 = 2.0},  // 1025×1025
-    {.epochs = 25600, .num_inputs = 2049, .eta0 = 0.02, .sigma0 = 1.5}   // 2049×2049
+    {.epochs = 25600, .num_inputs = 2049, .eta0 = 0.02, .sigma0 = 1.5},   // 2049×2049
+    {.epochs = 51200, .num_inputs = 4097, .eta0 = 0.02, .sigma0 = 1.0}   // 4097×4097
 };

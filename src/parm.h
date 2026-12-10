@@ -83,8 +83,8 @@
 //#define USE_MEDIAN_AS_PIVOT
 //#define MAKE_PIVOT_FROM_OUTLIER
 
-#define _OPENMP
-#define NUM_THREADS 8
+//#define _OPENMP
+//#define NUM_THREADS 8
 #define PARA_ENUM_INF 3
 #define PARALLEL_ENUM 2
 //#define REVERSE_IDX // いったん，削除してみる

@@ -67,6 +67,8 @@ typedef int distance_t;
 
 #ifndef GRID_STRIDE
     #define GRID_STRIDE_EFFECTIVE 1
+#elif GRID_STRIDE < 0
+    #define GRID_STRIDE_EFFECTIVE GRID_STRIDE
 #elif GRID_STRIDE <= 1
     #define GRID_STRIDE_EFFECTIVE 1
 #else
@@ -196,6 +198,10 @@ distance_t distance(const vec_t v1, const ftr_element_type *v2, int dim);
 double ea_distance(const vec_t v1, const ftr_element_type *v2, double limit, int dim);
 bmu_result_t select_bmu_naive(const som_t *som, ftr_element_type *input);
 bmu_result_t select_bmu(const som_t *som, ftr_element_type *input, int grid_stride, int num_seed_candidates, int refinement_steps);
+bmu_result_t select_bmu_by_shrinking_grid_stride(
+	const som_t *som, ftr_element_type *input, int input_num, 
+	int grid_stride, int num_seed_candidates, int refinement_steps, 
+    pivot_type *pivot, int num_k);
 bmu_result_t select_bmu_by_slide_refinement(
     const som_t *som, const ftr_element_type *input, 
     const answer_type candidates[], const int num_seed_candidates, 
@@ -217,6 +223,8 @@ bmu_result_t select_bmu_by_sketch(
 );
 void expand_som(som_t *som);
 void update_neighbors(som_t *som, grid_t bmu, ftr_element_type *input, double eta, double sigma, pivot_type *pivot);
+
+void shuffle(int a[], int n, int m);
 
 void shuffle_weights(som_t *som);
 
@@ -370,6 +378,12 @@ typedef struct {
     int true_bmu_correctly_selected;             // 真のbmuが選ばれた回数（補正後も含む）
     double cost_bmu, cost_filtering, cost_priority, cost_update;    // bmu 選択コスト，フィルタリングコスト，priority コスト，update コスト
     double cost_seed_selection, cost_slide_refinement;
+    double cost_set_query; // query_sketch 作成コスト
+    double cost_1st; // 多段GS法における第1段のコスト
+    double cost_gs_subsampling; 
+    double cost_top_k_selection;
+    double cost_dist_1st_stage;
+    double cost_ms_refinement;
     long long num_visited_units_at_slide_refinement; 
     #ifdef MEASURE_TE
     #define MAX_TE_DIST 128
@@ -380,6 +394,27 @@ typedef struct {
     long long te_dist_hist[MAX_TE_DIST + 1];
     long long te_dist_overflow;         /* MAX_TE_DIST超え */
     #endif
+
+    long long num_visited_8;
+    long long num_improved_8;
+    long long num_tie_updated_8;
+
+    int grid_stride;
+    int num_k;
+    int num_seed_candidates;
+    int refinement_steps;
+
+    #ifdef INDIVISUAL_COST
+    #ifndef NUM_TEST
+    #define NUM_TEST 10000;
+    #endif
+    double trial_cost_bmu[NUM_TEST]; 
+    double trial_cost_1st[NUM_TEST]; // 多段GS法の第1段目のコスト
+    double trial_cost_top_k_selection[NUM_TEST];
+    double trial_cost_dist_1st_stage[NUM_TEST];
+    double trial_cost_ms_refinement[NUM_TEST];
+    #endif
+
 } learning_stats;
 
 #ifdef ENABLE_STATS
@@ -422,3 +457,5 @@ void stats_bmu_bkt(const int num_data, const int num_units, const int bkt[]);
 
 void save_bmu(const char *filename, bmu_result_t bmu_buff[], int num_data, int w_min, int w_max, int mix_mode, int seed);
 void load_bmu(const char *filename, bmu_result_t bmu_buff[], int num_data, int w_min, int w_max, int mix_mode, int seed);
+
+void update_te_stats(const int H, const int W, const bmu_result_t *bmu, const bmu_result_t *second_bmu);
